@@ -23,6 +23,7 @@ import kr.musicletter.domain.MusicBox;
 import kr.musicletter.domain.Report;
 import kr.musicletter.domain.ReportEnums.ReportAction;
 import kr.musicletter.domain.ReportReason;
+import kr.musicletter.infra.crypto.Hashing;
 import kr.musicletter.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,6 +52,9 @@ class OpsAlertIntegrationTest extends IntegrationTest {
 
     @Autowired
     MetricsService metrics;
+
+    @Autowired
+    Hashing hashing;
 
     private Report reportOneLetter(String owner) {
         Member m = fixtures.member(owner);
@@ -182,14 +186,16 @@ class OpsAlertIntegrationTest extends IntegrationTest {
         assertThat(count("SELECT COUNT(*) FROM letter WHERE box_id = ?", real.getId())).isEqualTo(1);
         assertThat(count("SELECT COUNT(*) FROM event_log WHERE type = 'MEMBER_SIGNUP' AND member_id = ?", admin.getId()))
                 .isEqualTo(1);
+        // event_log 의 행위자는 발신 토큰 해시가 아니라 지표 전용 값(Hashing.eventActor)이다.
         assertThat(count("SELECT COUNT(*) FROM event_log WHERE type = 'SEARCH' AND actor_hash = ?",
-                fixtures.tokenHash("friend"))).isEqualTo(1);
+                hashing.eventActor(fixtures.tokenHash("friend")))).isEqualTo(1);
 
         assertThat(count("SELECT COUNT(*) FROM event_log WHERE box_id IN (?, ?)", testBox.getId(), adminTestBox.getId()))
                 .isZero();
         assertThat(count("SELECT COUNT(*) FROM event_log WHERE member_id = ?", tester.getId())).isZero();
-        assertThat(count("SELECT COUNT(*) FROM event_log WHERE actor_hash IN (?, ?)", fixtures.tokenHash("me"),
-                fixtures.tokenHash("me-phone"))).isZero();
+        assertThat(count("SELECT COUNT(*) FROM event_log WHERE actor_hash IN (?, ?)",
+                hashing.eventActor(fixtures.tokenHash("me")), hashing.eventActor(fixtures.tokenHash("me-phone"))))
+                .isZero();
         assertThat(count("SELECT COUNT(*) FROM music_box WHERE id IN (?, ?)", testBox.getId(), adminTestBox.getId()))
                 .isZero();
         assertThat(count("SELECT COUNT(*) FROM letter WHERE box_id IN (?, ?)", testBox.getId(), adminTestBox.getId()))
