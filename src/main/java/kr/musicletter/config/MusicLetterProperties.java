@@ -56,11 +56,16 @@ public record MusicLetterProperties(
         }
     }
 
+    /**
+     * adminKey: 어드민 키(ML_KAKAO_ADMIN_KEY). 토큰이 저장되지 않은 카카오 로그인 회원이 탈퇴할 때 연결 끊기에 쓴다.
+     * 서버 env 파일에만 둔다.
+     */
     public record Kakao(
             @DefaultValue("auto") String mode,
             boolean allowFake,
             @DefaultValue("https://kauth.kakao.com") String authBaseUrl,
-            @DefaultValue("https://kapi.kakao.com") String apiBaseUrl) {
+            @DefaultValue("https://kapi.kakao.com") String apiBaseUrl,
+            String adminKey) {
     }
 
     /**

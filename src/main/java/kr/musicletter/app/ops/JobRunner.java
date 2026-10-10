@@ -29,6 +29,7 @@ public class JobRunner {
         DIGEST("저녁 요약", Duration.ofMinutes(10)),
         SNAPSHOT_REFRESH("영상 정보 갱신(30일 규칙)", Duration.ofMinutes(30)),
         KAKAO_REFRESH("카카오 토큰 갱신", Duration.ofMinutes(30)),
+        KAKAO_UNLINK("탈퇴 회원 카카오 연결 끊기 재시도", Duration.ofMinutes(10)),
         RETENTION("보관 기간 정리", Duration.ofMinutes(30)),
         DAILY_METRICS("일일 집계", Duration.ofMinutes(10)),
         DISCORD_SUMMARY("디스코드 일일 요약", Duration.ofMinutes(5)),

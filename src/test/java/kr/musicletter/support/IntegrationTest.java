@@ -46,7 +46,7 @@ public abstract class IntegrationTest {
     private static final List<String> TABLES = List.of("letter_notify_subscription", "sender_block", "sender_ban",
             "report",
             "letter", "music_box", "kakao_token", "email_verification", "member_terms", "notification_outbox",
-            "quota_daily", "event_log", "daily_metrics", "member");
+            "quota_daily", "event_log", "daily_metrics", "kakao_unlink_retry", "member");
 
     @Autowired
     protected MutableClock clock;

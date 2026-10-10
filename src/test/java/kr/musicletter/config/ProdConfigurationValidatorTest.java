@@ -16,7 +16,8 @@ class ProdConfigurationValidatorTest {
                 new MusicLetterProperties.Youtube("auto", ytKey, "https://www.googleapis.com/youtube/v3",
                         "https://www.youtube.com/oembed", 95, 9000),
                 new MusicLetterProperties.Mail("smtp", mailFrom, 450),
-                new MusicLetterProperties.Kakao("auto", false, "https://kauth.kakao.com", "https://kapi.kakao.com"),
+                new MusicLetterProperties.Kakao("auto", false, "https://kauth.kakao.com", "https://kapi.kakao.com",
+                        "kakao-admin-key"),
                 oauth,
                 new MusicLetterProperties.Security(cryptoKey, STRONG + "-pepper", STRONG + "-cookie", secureCookies,
                         List.of("100.64.0.0/10")),
@@ -77,7 +78,7 @@ class ProdConfigurationValidatorTest {
         return new MusicLetterProperties(p.baseUrl(), p.contactEmail(), p.operatorName(), p.donationUrl(), p.devLogin(),
                 p.youtube(), p.mail(),
                 new MusicLetterProperties.Kakao(mode, p.kakao().allowFake(), p.kakao().authBaseUrl(),
-                        p.kakao().apiBaseUrl()),
+                        p.kakao().apiBaseUrl(), p.kakao().adminKey()),
                 p.oauth(), p.security(), p.admin(), p.discord(), p.analytics(), p.storage(), p.rateLimit(), p.jobs(),
                 p.turnstile());
     }
@@ -94,6 +95,24 @@ class ProdConfigurationValidatorTest {
         assertThat(ProdConfigurationValidator.problems(p)).isEmpty();
         assertThat(ProdConfigurationValidator.warnings(p)).anySatisfy(w -> assertThat(w).contains("알림 연결이 꺼져"));
         assertThat(withKakaoMode(p, "auto").kakaoMode()).isEqualTo("http");
+    }
+
+    @Test
+    void 카카오_로그인을_켜고_어드민_키가_없으면_기동은_하되_경고한다() {
+        MusicLetterProperties p = props("https://ml.example.com", false, "yt-key", STRONG, kakaoOnly(),
+                "ml@example.com", "report@example.com", true, List.of("kakao:123"), "https://discord.example/hook");
+        MusicLetterProperties noKey = new MusicLetterProperties(p.baseUrl(), p.contactEmail(), p.operatorName(),
+                p.donationUrl(), p.devLogin(), p.youtube(), p.mail(),
+                new MusicLetterProperties.Kakao("auto", false, p.kakao().authBaseUrl(), p.kakao().apiBaseUrl(), " "),
+                p.oauth(), p.security(), p.admin(), p.discord(), p.analytics(), p.storage(), p.rateLimit(), p.jobs(),
+                p.turnstile());
+
+        assertThat(ProdConfigurationValidator.problems(noKey)).isEmpty();
+        assertThat(ProdConfigurationValidator.warnings(noKey)).anySatisfy(w -> assertThat(w).contains("ML_KAKAO_ADMIN_KEY"));
+        // 카카오 로그인이 꺼져 있으면 끊을 연결이 없으므로 경고하지 않는다.
+        assertThat(ProdConfigurationValidator.warnings(props("https://ml.example.com", false, "yt-key", STRONG, none(),
+                "ml@example.com", "report@example.com", true, List.of("kakao:123"), "https://d")))
+                .noneSatisfy(w -> assertThat(w).contains("ML_KAKAO_ADMIN_KEY"));
     }
 
     @Test

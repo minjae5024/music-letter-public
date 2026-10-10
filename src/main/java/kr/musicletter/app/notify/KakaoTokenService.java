@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import kr.musicletter.app.ops.JobRunner;
 import kr.musicletter.config.MusicLetterProperties;
 import kr.musicletter.domain.KakaoToken;
@@ -84,6 +85,44 @@ public class KakaoTokenService {
 
     public void unlink(Long memberId) {
         tokens.findById(memberId).ifPresent(tokens::delete);
+    }
+
+    /**
+     * 토큰 행을 지우기 전에 꺼내 둔 값. 행을 지운 트랜잭션이 커밋된 뒤 카카오 연결 끊기·동의 철회에 쓰고 버린다(메모리에만 둔다).
+     */
+    public record Detached(String kakaoUserId, String accessToken, Instant accessExpiresAt, String refreshToken) {
+
+        @Override
+        public String toString() {
+            return "Detached[***]";
+        }
+    }
+
+    /** 회원의 토큰을 풀어 둔다. 없거나 풀 수 없으면(암호화 키가 바뀌었으면) 회원번호만 담고 토큰은 null. */
+    public Optional<Detached> detach(Long memberId) {
+        return tokens.findById(memberId).map(t -> {
+            try {
+                return new Detached(t.getKakaoUserId(), cipher.decrypt(t.getAccessTokenEnc()), t.getAccessExpiresAt(),
+                        cipher.decrypt(t.getRefreshTokenEnc()));
+            } catch (RuntimeException e) {
+                log.warn("kakao token not decryptable for member {}: {}", memberId, e.getClass().getSimpleName());
+                return new Detached(t.getKakaoUserId(), null, t.getAccessExpiresAt(), null);
+            }
+        });
+    }
+
+    /**
+     * 꺼내 둔 토큰으로 쓸 수 있는 액세스 토큰. 만료가 가까우면 리프레시 토큰으로 새로 받는다(행이 없으니 저장하지 않는다).
+     * 쓸 수 있는 토큰이 없으면 UnauthorizedException.
+     */
+    public String accessTokenOf(Detached d) {
+        if (d.accessToken() != null && d.accessExpiresAt().isAfter(clock.instant().plus(ACCESS_MARGIN))) {
+            return d.accessToken();
+        }
+        if (d.refreshToken() == null || d.refreshToken().isEmpty()) {
+            throw new KakaoApi.UnauthorizedException("no refresh token");
+        }
+        return api.refresh(d.refreshToken()).accessToken();
     }
 
     /** 나에게 보내기. 401이면 한 번 갱신해 다시 보낸다. */

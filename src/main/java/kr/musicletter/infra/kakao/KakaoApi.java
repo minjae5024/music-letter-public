@@ -1,7 +1,9 @@
 package kr.musicletter.infra.kakao;
 
+import java.util.List;
+
 /**
- * 카카오 로그인 토큰·"나에게 보내기"(talk_message) 호출.
+ * 카카오 로그인 토큰·"나에게 보내기"(talk_message)·연결 끊기·동의 철회 호출.
  * 문서: https://developers.kakao.com/docs/latest/ko/kakaotalk-message/rest-api
  */
 public interface KakaoApi {
@@ -19,6 +21,19 @@ public interface KakaoApi {
     void sendToMe(String accessToken, String text, String linkUrl, String buttonTitle);
 
     String authorizeUrl(String redirectUri, String state, String scope);
+
+    /**
+     * 회원 토큰으로 앱 연결 끊기(POST /v1/user/unlink). 카카오 로그인 연결과 동의가 모두 사라진다.
+     * 이미 연결되지 않은 회원(-101)이거나 없는·휴면 계정(-103)이면 끊을 것이 없으므로 성공으로 본다.
+     * 문서: https://developers.kakao.com/docs/latest/ko/kakaologin/rest-api#unlink
+     */
+    void unlink(String accessToken);
+
+    /** 어드민 키로 연결 끊기(target_id_type=user_id). 키가 없거나 거절되면 ConfigurationException. */
+    void unlinkByAdmin(String kakaoUserId);
+
+    /** 동의 철회(POST /v2/user/revoke/scopes). 로그인 연결은 두고 이 동의 항목만 거둔다. */
+    void revokeScopes(String accessToken, List<String> scopes);
 
     record TokenResponse(String accessToken, long expiresInSeconds, String refreshToken,
                          Long refreshTokenExpiresInSeconds, String scope) {

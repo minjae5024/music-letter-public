@@ -81,6 +81,12 @@ public class ScheduledJobs {
         safely(Job.KAKAO_REFRESH);
     }
 
+    /** 매시 20분. 배포·다른 잡이 몰리는 정각·30분(00:10, 04:30, 05:00, 05:30, 09:00, 21:00)을 피한다. */
+    @Scheduled(cron = "0 20 * * * *", zone = KST)
+    void kakaoUnlink() {
+        safely(Job.KAKAO_UNLINK);
+    }
+
     @Scheduled(cron = "0 30 5 * * *", zone = KST)
     void retention() {
         safely(Job.RETENTION);

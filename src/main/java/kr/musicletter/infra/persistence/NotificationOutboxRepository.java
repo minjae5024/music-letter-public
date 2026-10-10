@@ -1,13 +1,16 @@
 package kr.musicletter.infra.persistence;
 
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import kr.musicletter.domain.NotificationOutbox;
 import kr.musicletter.domain.OutboxEnums.OutboxStatus;
 import kr.musicletter.domain.OutboxEnums.OutboxType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -15,6 +18,14 @@ import org.springframework.data.repository.query.Param;
 public interface NotificationOutboxRepository extends JpaRepository<NotificationOutbox, Long> {
 
     boolean existsByDedupeKey(String dedupeKey);
+
+    /**
+     * 워커가 결과를 기록할 때 행을 잠그고 최신 값으로 읽는다. 잠그지 않은 스냅숏 읽기로 저장하면 그사이 커밋된
+     * 탈퇴의 정리(받는 주소·내용 비우기)를 옛 값으로 덮어쓴다(엔티티 저장은 모든 칸을 UPDATE 한다).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from NotificationOutbox o where o.id = :id")
+    Optional<NotificationOutbox> findByIdForUpdate(@Param("id") Long id);
 
     /** 보낼 차례가 된 알림을 잠그고 ID만 가져온다(다른 워커는 건너뛴다). */
     @Query(value = "SELECT id FROM notification_outbox WHERE status = 'PENDING' AND next_attempt_at <= :now "
@@ -52,17 +63,31 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
 
     List<NotificationOutbox> findByStatusOrderByIdDesc(OutboxStatus status, Pageable pageable);
 
-    /** 아직 요약에 묶이지 않은 알림 전부(날짜 창 없음: 재시작으로 놓친 날의 것도 다음 요약에 들어간다). */
+    /**
+     * 아직 요약에 묶이지 않은 알림 전부(날짜 창 없음: 재시작으로 놓친 날의 것도 다음 요약에 들어간다).
+     * 잠그고 읽는다: 그사이 탈퇴가 취소·비운 행을 스냅숏 값으로 다시 DIGESTED 로 덮어쓰지 않게, 탈퇴가 먼저면 기다렸다가 뺀다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from NotificationOutbox o where o.status = :status and o.type in :types "
             + "and o.memberId is not null order by o.memberId, o.id")
     List<NotificationOutbox> findForDigest(@Param("status") OutboxStatus status,
                                            @Param("types") Collection<OutboxType> types);
 
+    /** 탈퇴: 아직 보내지 않은 알림(대기·요약 대기)을 취소한다. */
     @Modifying
     @Query("update NotificationOutbox o set o.status = :cancelled, o.lastError = 'member deleted' "
-            + "where o.memberId = :memberId and o.status = :pending")
-    int cancelPendingForMember(@Param("memberId") Long memberId, @Param("pending") OutboxStatus pending,
-                               @Param("cancelled") OutboxStatus cancelled);
+            + "where o.memberId = :memberId and o.status in :open")
+    int cancelOpenForMember(@Param("memberId") Long memberId, @Param("open") Collection<OutboxStatus> open,
+                            @Param("cancelled") OutboxStatus cancelled);
+
+    /**
+     * 탈퇴: 그 회원의 알림 행 전부(보낸 기록 포함)에서 받는 주소와 내용(박스 제목·노래·인증 링크 등)을 비운다.
+     * 행 자체는 발송 통계를 위해 보관 기간(30일)까지 남는다.
+     */
+    @Modifying
+    @Query(value = "UPDATE notification_outbox SET recipient = NULL, payload = JSON_OBJECT() WHERE member_id = :memberId",
+            nativeQuery = true)
+    int scrubForMember(@Param("memberId") Long memberId);
 
     /** 알림용 이메일을 지운 회원의 대기 중인 메일(인증 메일 등)을 취소하고 받는 주소도 비운다. */
     @Modifying

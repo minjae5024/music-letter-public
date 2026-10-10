@@ -2,11 +2,14 @@ package kr.musicletter.infra.kakao;
 
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
 import kr.musicletter.infra.Json;
 import org.springframework.http.MediaType;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -20,14 +23,22 @@ public class HttpKakaoApi implements KakaoApi {
     private final String authBaseUrl;
     private final String clientId;
     private final String clientSecret;
+    private final String adminKey;
 
     public HttpKakaoApi(RestClient authClient, RestClient apiClient, String authBaseUrl, String clientId,
                         String clientSecret) {
+        this(authClient, apiClient, authBaseUrl, clientId, clientSecret, null);
+    }
+
+    /** adminKey: 어드민 키(ML_KAKAO_ADMIN_KEY). 토큰 없이 탈퇴 회원의 연결을 끊을 때만 쓴다. 없으면 그 호출만 실패한다. */
+    public HttpKakaoApi(RestClient authClient, RestClient apiClient, String authBaseUrl, String clientId,
+                        String clientSecret, String adminKey) {
         this.authClient = authClient;
         this.apiClient = apiClient;
         this.authBaseUrl = authBaseUrl;
         this.clientId = clientId;
         this.clientSecret = clientSecret;
+        this.adminKey = adminKey;
     }
 
     @Override
@@ -95,14 +106,62 @@ public class HttpKakaoApi implements KakaoApi {
         }
     }
 
+    @Override
+    public void unlink(String accessToken) {
+        postForm(apiClient, "/v1/user/unlink", new LinkedMultiValueMap<>(), "Bearer " + accessToken,
+                (status, body) -> alreadyUnlinked(status, body) ? body : handle(status, body));
+    }
+
+    @Override
+    public void unlinkByAdmin(String kakaoUserId) {
+        if (!StringUtils.hasText(adminKey)) {
+            throw new ConfigurationException("kakao admin key missing");
+        }
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("target_id_type", "user_id");
+        form.add("target_id", kakaoUserId);
+        postForm(apiClient, "/v1/user/unlink", form, "KakaoAK " + adminKey, (status, body) -> {
+            if (alreadyUnlinked(status, body)) {
+                return body;
+            }
+            // 어드민 키 요청의 401·403 은 회원 토큰이 아니라 키·앱 설정 문제다.
+            if (status == 401 || status == 403) {
+                throw new ConfigurationException("kakao admin key rejected (status " + status + ")" + errorCode(body));
+            }
+            return handle(status, body);
+        });
+    }
+
+    @Override
+    public void revokeScopes(String accessToken, List<String> scopes) {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("scopes", Json.write(scopes));
+        postForm(apiClient, "/v2/user/revoke/scopes", form, "Bearer " + accessToken,
+                (status, body) -> alreadyUnlinked(status, body) ? body : handle(status, body));
+    }
+
+    /** 연결되지 않은 회원(-101)이거나 없는·휴면 계정(-103): 끊거나 거둘 것이 없다. */
+    static boolean alreadyUnlinked(int status, String body) {
+        if (status != 400) {
+            return false;
+        }
+        String code = rawCode(body);
+        return code.equals("-101") || code.equals("-103");
+    }
+
     private String postForm(RestClient client, String path, MultiValueMap<String, String> form, String bearer) {
+        return postForm(client, path, form, bearer == null ? null : "Bearer " + bearer, HttpKakaoApi::handle);
+    }
+
+    private String postForm(RestClient client, String path, MultiValueMap<String, String> form, String authorization,
+                            BiFunction<Integer, String, String> handler) {
         return call(() -> {
             RestClient.RequestBodySpec spec = client.post().uri(path)
                     .contentType(MediaType.APPLICATION_FORM_URLENCODED);
-            if (bearer != null) {
-                spec = spec.header("Authorization", "Bearer " + bearer);
+            if (authorization != null) {
+                spec = spec.header("Authorization", authorization);
             }
-            return spec.body(form).exchange((req, res) -> handle(res.getStatusCode().value(),
+            return spec.body(form).exchange((req, res) -> handler.apply(res.getStatusCode().value(),
                     new String(res.getBody().readAllBytes(), StandardCharsets.UTF_8)));
         });
     }
@@ -131,10 +190,16 @@ public class HttpKakaoApi implements KakaoApi {
 
     /** 카카오 오류 응답의 코드(kapi 는 code, kauth 는 error_code). 경보 문구용이라 숫자·영문 코드만 넣는다. */
     static String errorCode(String body) {
+        String code = rawCode(body);
+        return code.isEmpty() ? "" : " (" + code + ")";
+    }
+
+    /** 오류 코드 그대로(숫자·영문 코드가 아니면 빈 값). */
+    private static String rawCode(String body) {
         try {
             JsonNode n = Json.tree(body);
             String code = n.has("code") ? n.path("code").asString("") : n.path("error_code").asString("");
-            return code.matches("-?[A-Za-z0-9]{1,12}") ? " (" + code + ")" : "";
+            return code.matches("-?[A-Za-z0-9]{1,12}") ? code : "";
         } catch (RuntimeException e) {
             return "";
         }

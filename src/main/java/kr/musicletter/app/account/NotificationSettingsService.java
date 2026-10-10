@@ -36,6 +36,7 @@ public class NotificationSettingsService {
     private final NotificationService notifications;
     private final KakaoTokenService kakaoTokens;
     private final KakaoApi kakaoApi;
+    private final KakaoUnlinkService kakaoUnlinks;
     private final RateLimiter rateLimiter;
     private final IdGenerator ids;
     private final Clock clock;
@@ -43,13 +44,14 @@ public class NotificationSettingsService {
 
     public NotificationSettingsService(MemberRepository members, EmailVerificationRepository verifications,
                                        NotificationService notifications, KakaoTokenService kakaoTokens,
-                                       KakaoApi kakaoApi, RateLimiter rateLimiter, IdGenerator ids, Clock clock,
-                                       MusicLetterProperties props) {
+                                       KakaoApi kakaoApi, KakaoUnlinkService kakaoUnlinks, RateLimiter rateLimiter,
+                                       IdGenerator ids, Clock clock, MusicLetterProperties props) {
         this.members = members;
         this.verifications = verifications;
         this.notifications = notifications;
         this.kakaoTokens = kakaoTokens;
         this.kakaoApi = kakaoApi;
+        this.kakaoUnlinks = kakaoUnlinks;
         this.rateLimiter = rateLimiter;
         this.ids = ids;
         this.clock = clock;
@@ -164,8 +166,13 @@ public class NotificationSettingsService {
         m.clearNotifyIssue(now);
     }
 
+    /**
+     * 카카오 알림 해제: 로컬 토큰을 지우고 채널을 내린 뒤, 커밋되면 카카오에 talk_message 동의 철회를 보낸다.
+     * 철회가 실패해도 해제는 끝난다(KakaoUnlinkService.revokeMessageScope).
+     */
     @Transactional
     public void unlinkKakao(Long memberId) {
+        kakaoTokens.detach(memberId).ifPresent(d -> AccountService.afterCommit(() -> kakaoUnlinks.revokeMessageScope(d)));
         kakaoTokens.unlink(memberId);
         members.findById(memberId).ifPresent(m -> {
             if (m.getNotifyChannel() == NotifyChannel.KAKAO) {

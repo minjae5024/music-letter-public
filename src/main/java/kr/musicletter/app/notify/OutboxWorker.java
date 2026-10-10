@@ -223,8 +223,9 @@ public class OutboxWorker {
         }
     }
 
+    /** 결과 기록. 행을 잠그고 최신 값으로 읽어 고친다(그사이 탈퇴가 비운 받는 주소·내용을 되살리지 않게). */
     private void finish(Long id, java.util.function.Consumer<NotificationOutbox> change) {
-        tx.executeWithoutResult(s -> outbox.findById(id).ifPresent(n -> {
+        tx.executeWithoutResult(s -> outbox.findByIdForUpdate(id).ifPresent(n -> {
             change.accept(n);
             outbox.save(n);
         }));

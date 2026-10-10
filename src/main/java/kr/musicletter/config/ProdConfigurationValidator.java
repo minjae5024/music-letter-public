@@ -105,6 +105,10 @@ public class ProdConfigurationValidator implements InitializingBean {
             out.add(p.oauth().kakao().enabled() ? "ML_KAKAO_MODE=disabled 라 카카오 알림 연결이 꺼져 있어요(카카오 로그인은 켜져 있어요)."
                     : "카카오 키가 없어 카카오 로그인·알림이 꺼져 있어요.");
         }
+        if (p.oauth().kakao().enabled() && !StringUtils.hasText(p.kakao().adminKey())) {
+            out.add("ML_KAKAO_ADMIN_KEY 가 없어, 알림 토큰이 없는 카카오 로그인 회원이 탈퇴할 때 카카오 연결을 끊지 못해요"
+                    + "(재시도 대상으로 7일까지 남아요).");
+        }
         if (!p.oauth().naver().enabled()) {
             out.add("네이버 로그인이 꺼져 있어요(도메인 구매·검수 뒤 ML_OAUTH_NAVER_ID/SECRET).");
         }

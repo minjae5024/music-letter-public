@@ -50,6 +50,7 @@ public class AccountService {
     private final LetterLocks locks;
     private final CardEvictor cards;
     private final MemberSessions sessions;
+    private final KakaoUnlinkService kakaoUnlinks;
     private final TransactionTemplate tx;
     private final Clock clock;
     private final List<String> adminIds;
@@ -57,7 +58,8 @@ public class AccountService {
     public AccountService(MemberRepository members, MemberTermsRepository terms, MusicBoxRepository boxes,
                           LetterRepository letters, NotificationOutboxRepository outbox, ReportRepository reports,
                           EventRecorder events, LetterLocks locks, CardEvictor cards, MemberSessions sessions,
-                          TransactionTemplate tx, Clock clock, MusicLetterProperties props) {
+                          KakaoUnlinkService kakaoUnlinks, TransactionTemplate tx, Clock clock,
+                          MusicLetterProperties props) {
         this.members = members;
         this.terms = terms;
         this.boxes = boxes;
@@ -68,6 +70,7 @@ public class AccountService {
         this.locks = locks;
         this.cards = cards;
         this.sessions = sessions;
+        this.kakaoUnlinks = kakaoUnlinks;
         this.tx = tx;
         this.clock = clock;
         this.adminIds = props.admin().normalizedIds();
@@ -140,10 +143,12 @@ public class AccountService {
 
     /**
      * 탈퇴: 회원 행 삭제(약관·인증·카카오 토큰·차단은 FK CASCADE), 박스는 DELETED + member_id NULL,
-     * 편지는 내용을 비운 DELETED, 대기 알림은 취소, 신고는 신고자만 지우고 1년 유지.
+     * 편지는 내용을 비운 DELETED, 대기·요약 대기 알림은 취소하고 그 회원의 알림 기록은 받는 주소·내용을 비운다,
+     * 신고는 신고자만 지우고 1년 유지.
      * 회원 행(새 박스 만들기를 막는다) → 박스 행(id 순서, 보내기를 막는다) 순서로 잠근 뒤 현재 값 기준 UPDATE 로
      * 편지를 지운다. 트랜잭션 처음의 스냅숏으로 편지를 모으면 그사이 도착한 편지가 RECEIVED 로 남는다.
-     * 커밋 뒤 카드 이미지와 다른 기기의 로그인 세션도 지운다.
+     * 카카오 연결 끊기 대상은 토큰 행이 CASCADE 로 지워지기 전에 재시도 표에 넣는다(KakaoUnlinkService).
+     * 커밋 뒤 카드 이미지와 다른 기기의 로그인 세션을 지우고, 카카오 연결을 한 번 끊어 본다(실패해도 탈퇴는 끝난다).
      */
     @Transactional
     public void deleteAccount(Long memberId) {
@@ -166,14 +171,20 @@ public class AccountService {
             box.detachMember();
             cards.box(box.getSlug());
         }
-        outbox.cancelPendingForMember(memberId, OutboxStatus.PENDING, OutboxStatus.CANCELLED);
+        outbox.cancelOpenForMember(memberId, List.of(OutboxStatus.PENDING, OutboxStatus.SKIPPED_DIGEST),
+                OutboxStatus.CANCELLED);
+        outbox.scrubForMember(memberId);
         reports.clearReporter(memberId);
+        List<KakaoUnlinkService.Target> unlinks = kakaoUnlinks.plan(member);
         members.flush();
         members.delete(member);
         afterCommit(() -> sessions.revokeAll(memberId));
+        if (!unlinks.isEmpty()) {
+            afterCommit(() -> kakaoUnlinks.attemptAll(unlinks));
+        }
     }
 
-    private static void afterCommit(Runnable work) {
+    static void afterCommit(Runnable work) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override

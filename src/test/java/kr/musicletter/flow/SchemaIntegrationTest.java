@@ -6,25 +6,29 @@ import java.util.List;
 import kr.musicletter.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
 
-/** Flyway V1~V6 가 빈 MySQL 8.4 에 만든 모양: 표 14개, 멱등·중복 방지 유니크 키, utf8mb4. */
+/** Flyway V1~V7 이 빈 MySQL 8.4 에 만든 모양: 표 15개, 멱등·중복 방지 유니크 키, utf8mb4. */
 class SchemaIntegrationTest extends IntegrationTest {
 
     @Test
-    void 표_14개를_utf8mb4_로_만든다() {
+    void 표_15개를_utf8mb4_로_만든다() {
         List<String> tables = jdbc.queryForList("""
                 SELECT table_name FROM information_schema.tables
                 WHERE table_schema = DATABASE() AND table_name <> 'flyway_schema_history'
                 ORDER BY table_name""", String.class);
 
-        assertThat(tables).containsExactly("daily_metrics", "email_verification", "event_log", "kakao_token", "letter",
-                "letter_notify_subscription", "member", "member_terms", "music_box", "notification_outbox",
-                "quota_daily", "report", "sender_ban", "sender_block");
+        assertThat(tables).containsExactly("daily_metrics", "email_verification", "event_log", "kakao_token",
+                "kakao_unlink_retry", "letter", "letter_notify_subscription", "member", "member_terms", "music_box",
+                "notification_outbox", "quota_daily", "report", "sender_ban", "sender_block");
+        // V7: 탈퇴 회원의 카카오 연결 끊기 재시도 대상. 같은 카카오 회원번호는 한 행.
+        assertThat(count("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE()"
+                + " AND table_name = 'kakao_unlink_retry' AND index_name = 'uk_kakao_unlink_user' AND non_unique = 0"))
+                .isEqualTo(1);
         assertThat(jdbc.queryForList("""
                 SELECT DISTINCT table_collation FROM information_schema.tables
                 WHERE table_schema = DATABASE() AND table_name <> 'flyway_schema_history'""", String.class))
                 .containsExactly("utf8mb4_0900_ai_ci");
         assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success = 1 ORDER BY installed_rank",
-                String.class)).containsExactly("1", "2", "3", "4", "5", "6");
+                String.class)).containsExactly("1", "2", "3", "4", "5", "6", "7");
         // V2: 직접 적은 노래를 위해 영상 ID 는 선택 값. V3: 적은 노래는 제목(song_title)·가수(song_artist) 두 칸.
         // V4: 카드용 큰 썸네일(API가 maxres 를 줄 때만).
         assertThat(count("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()"

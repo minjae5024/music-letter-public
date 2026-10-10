@@ -8,12 +8,13 @@ import org.slf4j.LoggerFactory;
 
 /**
  * 키 없이 로컬에서 "카카오 연결 → 나에게 보내기" 흐름을 확인하기 위한 가짜 구현.
- * 인가 화면 대신 바로 콜백으로 돌아가고, 보낸 메시지는 로그와 메모리에 남긴다.
+ * 인가 화면 대신 바로 콜백으로 돌아가고, 보낸 메시지와 연결 끊기·동의 철회는 로그와 메모리에 남긴다.
  */
 public class FakeKakaoApi implements KakaoApi {
 
     private static final Logger log = LoggerFactory.getLogger(FakeKakaoApi.class);
     private final List<String> sent = new CopyOnWriteArrayList<>();
+    private final List<String> unlinks = new CopyOnWriteArrayList<>();
 
     @Override
     public String authorizeUrl(String redirectUri, String state, String scope) {
@@ -42,7 +43,30 @@ public class FakeKakaoApi implements KakaoApi {
         log.info("[kakao:fake] {} -> {}", text.replace('\n', ' '), linkUrl);
     }
 
+    @Override
+    public void unlink(String accessToken) {
+        unlinks.add("token");
+        log.info("[kakao:fake] unlink with user token");
+    }
+
+    @Override
+    public void unlinkByAdmin(String kakaoUserId) {
+        unlinks.add("admin:" + kakaoUserId);
+        log.info("[kakao:fake] unlink with admin key");
+    }
+
+    @Override
+    public void revokeScopes(String accessToken, List<String> scopes) {
+        unlinks.add("revoke:" + String.join(",", scopes));
+        log.info("[kakao:fake] revoke scopes {}", scopes);
+    }
+
     public List<String> sentMessages() {
         return sent;
+    }
+
+    /** 연결 끊기·동의 철회 기록: "token", "admin:{카카오 회원번호}", "revoke:{동의 항목}". */
+    public List<String> unlinkCalls() {
+        return unlinks;
     }
 }

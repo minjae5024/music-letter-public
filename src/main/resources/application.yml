@@ -123,6 +123,8 @@ ml:
     daily-limit: ${ML_MAIL_DAILY_LIMIT:450}
   kakao:
     mode: ${ML_KAKAO_MODE:auto}
+    # 탈퇴 회원의 카카오 연결 끊기용 어드민 키. 서버 env 파일에만 둔다.
+    admin-key: ${ML_KAKAO_ADMIN_KEY:}
   oauth:
     naver:
       client-id: ${ML_OAUTH_NAVER_ID:}

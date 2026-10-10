@@ -157,16 +157,20 @@ public class InfraConfig {
         return new OembedClient(restClient(props.youtube().oembedUrl()));
     }
 
+    /**
+     * 카카오 키가 있으면 실제 구현. ML_KAKAO_MODE=disabled 여도 카카오 로그인이 켜져 있으면 실제 구현을 쓴다:
+     * 탈퇴 때 연결 끊기는 불러야 하고, 알림 기능은 KakaoTokenService.enabled() 가 막는다.
+     */
     @Bean
     KakaoApi kakaoApi(MusicLetterProperties props) {
         String mode = props.kakaoMode();
-        if (!mode.equals("http")) {
+        MusicLetterProperties.Client client = props.oauth().kakao();
+        if (!mode.equals("http") && !(mode.equals("disabled") && client.enabled())) {
             log.info("Kakao messages: {}", mode);
             return new FakeKakaoApi();
         }
-        MusicLetterProperties.Client client = props.oauth().kakao();
         return new HttpKakaoApi(restClient(props.kakao().authBaseUrl()), restClient(props.kakao().apiBaseUrl()),
-                props.kakao().authBaseUrl(), client.clientId(), client.clientSecret());
+                props.kakao().authBaseUrl(), client.clientId(), client.clientSecret(), props.kakao().adminKey());
     }
 
     @Bean

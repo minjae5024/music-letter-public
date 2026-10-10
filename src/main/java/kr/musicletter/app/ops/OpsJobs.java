@@ -9,6 +9,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import kr.musicletter.app.account.KakaoUnlinkService;
 import kr.musicletter.app.box.SealService;
 import kr.musicletter.app.common.Times;
 import kr.musicletter.app.notify.DigestService;
@@ -39,6 +40,7 @@ public class OpsJobs {
     private final DigestService digests;
     private final SnapshotRefreshService snapshots;
     private final KakaoTokenService kakao;
+    private final KakaoUnlinkService kakaoUnlinks;
     private final RetentionService retention;
     private final MetricsService metrics;
     private final SummaryService summary;
@@ -49,8 +51,8 @@ public class OpsJobs {
     private final Clock clock;
 
     public OpsJobs(JobRunner runner, SealService seals, OutboxWorker outbox, DigestService digests,
-                   SnapshotRefreshService snapshots, KakaoTokenService kakao, RetentionService retention,
-                   MetricsService metrics, SummaryService summary, ReportService reports, YoutubeQuota quota,
+                   SnapshotRefreshService snapshots, KakaoTokenService kakao, KakaoUnlinkService kakaoUnlinks,
+                   RetentionService retention, MetricsService metrics, SummaryService summary, ReportService reports, YoutubeQuota quota,
                    DiscordNotifier discord, JdbcClient jdbc, Clock clock) {
         this.runner = runner;
         this.seals = seals;
@@ -58,6 +60,7 @@ public class OpsJobs {
         this.digests = digests;
         this.snapshots = snapshots;
         this.kakao = kakao;
+        this.kakaoUnlinks = kakaoUnlinks;
         this.retention = retention;
         this.metrics = metrics;
         this.summary = summary;
@@ -75,6 +78,7 @@ public class OpsJobs {
             case DIGEST -> runner.run(job, digests::buildDigests);
             case SNAPSHOT_REFRESH -> runner.run(job, snapshots::run);
             case KAKAO_REFRESH -> runner.run(job, kakao::refreshExpiring);
+            case KAKAO_UNLINK -> runner.run(job, kakaoUnlinks::retryDue);
             case RETENTION -> runner.run(job, retention::run);
             case DAILY_METRICS -> runner.run(job, this::aggregateRecentDays);
             case DISCORD_SUMMARY -> runner.run(job, () -> {
