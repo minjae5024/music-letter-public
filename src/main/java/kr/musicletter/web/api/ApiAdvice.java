@@ -3,6 +3,7 @@ package kr.musicletter.web.api;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import kr.musicletter.app.common.Exceptions.UserFacingException;
+import kr.musicletter.app.ops.InfraFailureMonitor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -16,6 +17,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 public class ApiAdvice {
 
     private static final Logger log = LoggerFactory.getLogger(ApiAdvice.class);
+
+    private final InfraFailureMonitor monitor;
+
+    public ApiAdvice(InfraFailureMonitor monitor) {
+        this.monitor = monitor;
+    }
 
     @ExceptionHandler(UserFacingException.class)
     public ResponseEntity<Map<String, Object>> userFacing(UserFacingException e) {
@@ -36,9 +43,11 @@ public class ApiAdvice {
         return ResponseEntity.status(409).body(error("CONFLICT", "다른 곳에서 먼저 바뀌었어요. 새로고침한 뒤 다시 해 주세요."));
     }
 
+    /** 예상하지 못한 오류. Redis·DB 연결 오류면 장애 감시에 센다. */
     @ExceptionHandler(RuntimeException.class)
     public ResponseEntity<Map<String, Object>> unexpected(RuntimeException e) {
         log.error("api failure", e);
+        monitor.observe(e);
         return ResponseEntity.status(500).body(error("INTERNAL", "잠시 문제가 생겼어요. 조금 뒤에 다시 시도해 주세요."));
     }
 

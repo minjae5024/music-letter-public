@@ -90,6 +90,10 @@ public class ProdConfigurationValidator implements InitializingBean {
         if (!p.security().secureCookies()) {
             out.add("운영에서는 Secure 쿠키를 꺼 둘 수 없어요(ML_SECURE_COOKIES=true).");
         }
+        // 신고 접수·장애·배치 실패 알림이 모두 디스코드로만 간다. 없으면 "24시간 안에 확인" 약속을 지킬 수 없다.
+        if (!StringUtils.hasText(p.discord().webhookUrl()) || !p.discord().webhookUrl().strip().startsWith("https://")) {
+            out.add("ML_DISCORD_WEBHOOK_URL(신고·장애 알림을 받을 디스코드 웹훅, https://...)이 없어요.");
+        }
         return out;
     }
 
@@ -97,9 +101,6 @@ public class ProdConfigurationValidator implements InitializingBean {
         List<String> out = new ArrayList<>();
         if (p.admin().normalizedIds().isEmpty()) {
             out.add("ML_ADMIN_PROVIDER_IDS 가 비어 있어 관리 화면에 들어갈 수 없어요.");
-        }
-        if (!StringUtils.hasText(p.discord().webhookUrl())) {
-            out.add("ML_DISCORD_WEBHOOK_URL 이 없어 운영 알림이 로그에만 남아요.");
         }
         if (p.kakaoMode().equals("disabled")) {
             out.add(p.oauth().kakao().enabled() ? "ML_KAKAO_MODE=disabled 라 카카오 알림 연결이 꺼져 있어요(카카오 로그인은 켜져 있어요)."

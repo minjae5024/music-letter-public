@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import kr.musicletter.app.BannedWords;
+import kr.musicletter.app.ops.InfraFailureMonitor;
 import kr.musicletter.app.ops.MlMetrics;
 import kr.musicletter.domain.IdGenerator;
 import kr.musicletter.domain.MessagePolicy;
@@ -103,9 +104,14 @@ public class InfraConfig {
         return new RedisCounters(redis);
     }
 
+    /** Redis 를 못 써 제한을 건너뛸 때마다 메트릭을 올리고 장애 감시에 센다. */
     @Bean
-    RateLimiter rateLimiter(RedisCounters counters, MusicLetterProperties props, MlMetrics metrics) {
-        return new RateLimiter(counters, props.rateLimit(), metrics::redisFailure);
+    RateLimiter rateLimiter(RedisCounters counters, MusicLetterProperties props, MlMetrics metrics,
+                            InfraFailureMonitor monitor) {
+        return new RateLimiter(counters, props.rateLimit(), () -> {
+            metrics.redisFailure();
+            monitor.failed(InfraFailureMonitor.Kind.REDIS);
+        });
     }
 
     /** 회원별 로그인 세션 목록(탈퇴 때 모두 지운다). 목록은 로그인 세션 수명(30일)보다 하루 길게 둔다. */
@@ -194,8 +200,8 @@ public class InfraConfig {
     }
 
     @Bean(destroyMethod = "close")
-    DiscordNotifier discordNotifier(DiscordTransport transport, RedisCounters counters) {
-        return new DiscordNotifier(transport, counters, true);
+    DiscordNotifier discordNotifier(DiscordTransport transport, RedisCounters counters, Clock clock) {
+        return new DiscordNotifier(transport, counters, true, clock);
     }
 
     @Bean

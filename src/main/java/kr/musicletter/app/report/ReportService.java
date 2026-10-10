@@ -55,6 +55,8 @@ public class ReportService {
 
     public static final Duration TEMP_BLOCK = Duration.ofDays(30);
     public static final Duration REMIND_BEFORE = Duration.ofDays(7);
+    /** 이만큼 지나도록 처리하지 않은 신고는 디스코드로 한 번 더 알린다(1차 조치 기한 24시간의 절반). */
+    public static final Duration REPORT_REMIND_AFTER = Duration.ofHours(12);
     private static final Pattern PUBLIC_ID = Pattern.compile("([0-9A-HJKMNP-TV-Z]{26})");
     /** 한 명만 신고해도 공개를 바로 멈추는 사유. */
     static final Set<ReportReason> HOLD_REASONS = Set.of(ReportReason.PRIVACY, ReportReason.SEXUAL);
@@ -316,6 +318,39 @@ public class ReportService {
                     .append(Times.shortDateTime(l.getAdminBlockUntil()));
         }
         sb.append("\n모두 ").append(total).append("건은 관리 화면 대시보드에서 복원하거나 삭제해 주세요.");
+        return sb.toString();
+    }
+
+    /** 접수 뒤 REPORT_REMIND_AFTER 가 지났는데 아직 열린 신고(오래된 것부터). */
+    @Transactional(readOnly = true)
+    public List<Report> overdueReports() {
+        return reports.findByStatusAndCreatedAtBeforeOrderByCreatedAtAsc(ReportStatus.OPEN,
+                clock.instant().minus(REPORT_REMIND_AFTER), PageRequest.of(0, 200));
+    }
+
+    /**
+     * 기한을 넘긴 신고 중 아직 다시 알리지 않은 것(신고마다 한 번). 억제 기록은 DiscordNotifier 의 것을 쓴다
+     * (Redis 가 죽어도 메모리로 억제해 10분마다 같은 알림이 가지 않는다). 30일이면 신고는 처리됐거나 잊힌 것이라
+     * 그 뒤에 한 번 더 알려도 된다.
+     */
+    public List<Report> overdueReportsToRemind(List<Report> overdue) {
+        List<Report> out = new ArrayList<>();
+        for (Report r : overdue) {
+            if (discord.firstTime("report-overdue:" + r.getId(), Duration.ofDays(30))) {
+                out.add(r);
+            }
+        }
+        return out;
+    }
+
+    public String overdueReportText(List<Report> fresh, int total) {
+        StringBuilder sb = new StringBuilder("[신고] 접수 뒤 " + REPORT_REMIND_AFTER.toHours()
+                + "시간이 지나도록 처리하지 않은 신고 " + fresh.size() + "건");
+        for (Report r : fresh.subList(0, Math.min(10, fresh.size()))) {
+            sb.append("\n- #").append(r.getId()).append(" · ").append(r.getReason().label()).append(" · 접수 ")
+                    .append(Times.shortDateTime(r.getCreatedAt()));
+        }
+        sb.append("\n미처리 ").append(total).append("건을 접수 24시간 안에 관리 화면에서 1차 조치해 주세요.");
         return sb.toString();
     }
 

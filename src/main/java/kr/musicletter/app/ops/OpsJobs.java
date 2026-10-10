@@ -18,6 +18,7 @@ import kr.musicletter.app.notify.OutboxWorker;
 import kr.musicletter.app.ops.JobRunner.Job;
 import kr.musicletter.app.report.ReportService;
 import kr.musicletter.domain.Letter;
+import kr.musicletter.domain.Report;
 import kr.musicletter.infra.discord.DiscordNotifier;
 import kr.musicletter.infra.redis.YoutubeQuota;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -87,6 +88,7 @@ public class OpsJobs {
             });
             case QUOTA_MIRROR -> runner.run(job, this::mirrorQuota);
             case TEMP_BLOCK_REMINDER -> runner.run(job, this::remindTempBlocks);
+            case REPORT_REMINDER -> runner.run(job, this::remindOverdueReports);
         };
     }
 
@@ -141,5 +143,19 @@ public class OpsJobs {
             discord.send(reports.reminderText(fresh, expiring.size()));
         }
         return Map.of("pending", expiring.size(), "notified", fresh.size());
+    }
+
+    /**
+     * 접수 뒤 12시간이 지나도록 처리하지 않은 신고를 다시 알린다(10분마다, 신고마다 한 번).
+     * 접수 알림 하나만으로는 놓치기 쉬워 "24시간 안에 1차 조치" 약속 전에 한 번 더 알린다.
+     * 임시조치 알림과 같이 새로 넘은 것만 모아 한 통으로 보낸다.
+     */
+    Object remindOverdueReports() {
+        List<Report> overdue = reports.overdueReports();
+        List<Report> fresh = reports.overdueReportsToRemind(overdue);
+        if (!fresh.isEmpty()) {
+            discord.send(reports.overdueReportText(fresh, overdue.size()));
+        }
+        return Map.of("overdue", overdue.size(), "notified", fresh.size());
     }
 }

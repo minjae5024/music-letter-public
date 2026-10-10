@@ -19,6 +19,9 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
 
     List<Report> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
+    List<Report> findByStatusAndCreatedAtBeforeOrderByCreatedAtAsc(ReportStatus status, Instant before,
+                                                                   Pageable pageable);
+
     long countByStatus(ReportStatus status);
 
     long countBySenderTokenHash(String senderTokenHash);

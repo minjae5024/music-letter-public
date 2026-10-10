@@ -88,7 +88,7 @@ class DeployFilesTest {
                 .containsPattern("(?m)^\\*\\.sh\\s+text eol=lf$")
                 .containsPattern("(?m)^deploy/\\*\\*\\s+text eol=lf$");
         for (String file : List.of("gradlew", "deploy/deploy.sh", "deploy/backup.sh", "deploy/musicletter.service",
-                "deploy/musicletter.env.example")) {
+                "deploy/musicletter.env.example", "deploy/backup.env.example")) {
             assertThat(read(file)).as(file).doesNotContain("\r");
         }
         for (String workflow : List.of(".github/workflows/ci.yml", ".github/workflows/deploy.yml")) {
@@ -103,5 +103,71 @@ class DeployFilesTest {
         String deploy = read("deploy/deploy.sh");
         assertThat(deploy).contains("backup.sh\" pre-deploy", "rollback)", "ROLLBACK OK", "ROLLBACK FAILED");
         assertThat(read("deploy/backup.sh")).contains("pre-deploy)");
+    }
+
+    /** 주석을 뺀 스크립트 줄(앞뒤 공백 제거). */
+    private static List<String> codeLines(String path) throws IOException {
+        return read(path).lines().map(String::strip).filter(l -> !l.isEmpty() && !l.startsWith("#")).toList();
+    }
+
+    private static int firstLine(List<String> lines, String needle) {
+        for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).contains(needle)) {
+                return i;
+            }
+        }
+        throw new AssertionError("not found: " + needle);
+    }
+
+    @Test
+    void 백업은_임시_이름으로_덤프하고_끝까지_받았을_때만_이름을_바꾼다() throws IOException {
+        List<String> lines = codeLines("deploy/backup.sh");
+
+        assertThat(lines).contains("set -euo pipefail");
+        int dump = firstLine(lines, "mysqldump ");
+        // 덤프는 임시 파일로만 받는다(실패하면 반쪽 파일이 백업 이름으로 남지 않게).
+        assertThat(lines.get(dump)).endsWith("| gzip > \"$TMP\"");
+        assertThat(firstLine(lines, "gzip -t \"$TMP\"")).isGreaterThan(dump);
+        assertThat(firstLine(lines, "mv -f \"$TMP\" \"$DIR/$NAME\"")).isGreaterThan(firstLine(lines, "-- Dump completed"));
+        // 서버 보관 7일(처리방침). -mtime 은 날 수를 내림하므로 분 단위로 센다.
+        assertThat(read("deploy/backup.sh")).contains("pre-deploy)", "LOCAL_DAYS=7",
+                "LOCAL_MINUTES=$((LOCAL_DAYS * 24 * 60))", "-mmin +\"$LOCAL_MINUTES\" -delete");
+    }
+
+    @Test
+    void 집_밖_백업은_암호문만_올리고_배포_전_덤프는_올리지_않는다() throws IOException {
+        List<String> lines = codeLines("deploy/backup.sh");
+        List<String> rclone = lines.stream().filter(l -> l.startsWith("rclone ")).toList();
+
+        assertThat(rclone).isNotEmpty().allSatisfy(l -> assertThat(l).matches("rclone (copyto|delete) .*"));
+        // 올리는 것은 암호화한 $WORK/*.age 뿐이다.
+        assertThat(rclone.stream().filter(l -> l.startsWith("rclone copyto")))
+                .isNotEmpty().allSatisfy(l -> assertThat(l).matches("rclone copyto \"\\$WORK/[^\"]+\\.age\" \".+\\.age\""));
+        int encrypt = firstLine(lines, "encrypt \"$DIR/$NAME\"");
+        int upload = firstLine(lines, "rclone copyto");
+        assertThat(encrypt).isLessThan(upload);
+        // 암호화 결과가 age 머리글로 시작하는지 확인한 뒤에만 올린다.
+        assertThat(lines).anySatisfy(l -> assertThat(l).contains("= \"age-encryption.org/v1\""));
+        // 배포 전 덤프는 업로드 단계 전에 끝난다(구글 쪽 장애로 배포가 막히지 않게).
+        int preDeployExit = firstLine(lines, "if [ \"$MODE\" = pre-deploy ]");
+        assertThat(lines.get(preDeployExit + 2)).isEqualTo("exit 0");
+        assertThat(preDeployExit).isLessThan(firstLine(lines, "STAGE=config"));
+        // 외부 사본은 30일 지나면 휴지통을 거치지 않고 지운다(처리방침의 보관 기간).
+        assertThat(read("deploy/backup.sh")).contains("REMOTE_DAYS=30", "--min-age \"${REMOTE_DAYS}d\"",
+                "--drive-use-trash=false");
+    }
+
+    @Test
+    void 백업_스크립트는_설정_파일을_실행하지_않고_주소를_명령줄에_넣지_않는다() throws IOException {
+        List<String> lines = codeLines("deploy/backup.sh");
+
+        assertThat(lines).noneSatisfy(l -> assertThat(l).matches("(source|\\.) .*"));
+        // 웹훅·핑 주소는 curl 설정(표준 입력)으로만 넘긴다(ps 로 보이지 않게).
+        assertThat(lines.stream().filter(l -> l.matches(".*\\bcurl -.*")))
+                .isNotEmpty().allSatisfy(l -> assertThat(l).contains(" -K - "));
+        assertThat(read("deploy/backup.sh")).contains("ML_DISCORD_WEBHOOK_URL", "/etc/musicletter.env",
+                "/etc/musicletter-backup.env");
+        assertThat(read("deploy/backup.env.example")).contains("\nML_BACKUP_AGE_RECIPIENT=\n",
+                "\nML_BACKUP_RCLONE_DEST=\n", "\nML_BACKUP_PING_URL=\n");
     }
 }

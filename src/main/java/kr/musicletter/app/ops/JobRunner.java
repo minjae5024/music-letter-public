@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 배치 잡 공통 실행기: Redis 락으로 겹침 방지, 마지막 성공 시각 기록(관리 화면·메트릭), 실패 시 디스코드.
+ * 락을 못 잡은 Redis 오류와 잡의 DB 연결 오류는 장애 감시(InfraFailureMonitor)에도 센다.
  */
 @Component
 public class JobRunner {
@@ -34,7 +35,8 @@ public class JobRunner {
         DAILY_METRICS("일일 집계", Duration.ofMinutes(10)),
         DISCORD_SUMMARY("디스코드 일일 요약", Duration.ofMinutes(5)),
         QUOTA_MIRROR("쿼터 기록", Duration.ofMinutes(5)),
-        TEMP_BLOCK_REMINDER("임시조치 만료 알림", Duration.ofMinutes(5));
+        TEMP_BLOCK_REMINDER("임시조치 만료 알림", Duration.ofMinutes(5)),
+        REPORT_REMINDER("미처리 신고 다시 알림", Duration.ofMinutes(5));
 
         private final String label;
         private final Duration lockTtl;
@@ -61,13 +63,16 @@ public class JobRunner {
     private final RedisCounters counters;
     private final MlMetrics metrics;
     private final DiscordNotifier discord;
+    private final InfraFailureMonitor monitor;
     private final Clock clock;
 
-    public JobRunner(JobLock lock, RedisCounters counters, MlMetrics metrics, DiscordNotifier discord, Clock clock) {
+    public JobRunner(JobLock lock, RedisCounters counters, MlMetrics metrics, DiscordNotifier discord,
+                     InfraFailureMonitor monitor, Clock clock) {
         this.lock = lock;
         this.counters = counters;
         this.metrics = metrics;
         this.discord = discord;
+        this.monitor = monitor;
         this.clock = clock;
     }
 
@@ -78,6 +83,7 @@ public class JobRunner {
             token = lock.tryLock(job.name(), job.lockTtl);
         } catch (RuntimeException e) {
             log.warn("job {} lock unavailable, running without lock: {}", job, e.getClass().getSimpleName());
+            monitor.failed(InfraFailureMonitor.Kind.REDIS);
             token = Optional.of("no-lock");
         }
         if (token.isEmpty()) {
@@ -103,6 +109,7 @@ public class JobRunner {
             return Optional.ofNullable(result);
         } catch (RuntimeException e) {
             log.error("job {} failed", job, e);
+            monitor.observe(e);
             String reason = e instanceof JobFailedException ? e.getMessage() : e.getClass().getSimpleName();
             discord.alert("job-" + job.name(), "배치 잡 실패: " + job.label() + " (" + reason + ")");
             throw e;

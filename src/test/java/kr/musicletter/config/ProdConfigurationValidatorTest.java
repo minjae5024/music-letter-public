@@ -65,11 +65,11 @@ class ProdConfigurationValidatorTest {
 
         List<String> problems = ProdConfigurationValidator.problems(p);
 
-        assertThat(problems).hasSize(8);
+        assertThat(problems).hasSize(9);
         assertThat(String.join("\n", problems))
                 .contains("ML_BASE_URL", "개발용 로그인", "ML_YT_API_KEY", "ML_CRYPTO_KEY 에 개발용 값", "소셜 로그인",
-                        "ML_MAIL_USER", "ML_CONTACT_EMAIL", "Secure 쿠키");
-        assertThat(ProdConfigurationValidator.warnings(p)).hasSize(4);
+                        "ML_MAIL_USER", "ML_CONTACT_EMAIL", "Secure 쿠키", "ML_DISCORD_WEBHOOK_URL");
+        assertThat(ProdConfigurationValidator.warnings(p)).hasSize(3);
         assertThat(p.kakaoMode()).isEqualTo("disabled");
     }
 
@@ -170,6 +170,18 @@ class ProdConfigurationValidatorTest {
         return new MusicLetterProperties(p.baseUrl(), p.contactEmail(), p.operatorName(), p.donationUrl(), p.devLogin(),
                 p.youtube(), p.mail(), p.kakao(), p.oauth(), p.security(), p.admin(), p.discord(), p.analytics(),
                 p.storage(), p.rateLimit(), p.jobs(), t);
+    }
+
+    @Test
+    void 디스코드_웹훅이_없거나_https가_아니면_기동하지_않는다() {
+        for (String webhook : new String[] {null, " ", "<디스코드 웹훅>", "http://discord.example/hook"}) {
+            assertThat(ProdConfigurationValidator.problems(props("https://ml.example.com", false, "yt-key", STRONG,
+                    kakaoOnly(), "ml@example.com", "report@example.com", true, List.of("kakao:1"), webhook)))
+                    .singleElement().asString().contains("ML_DISCORD_WEBHOOK_URL");
+        }
+        assertThat(ProdConfigurationValidator.problems(props("https://ml.example.com", false, "yt-key", STRONG,
+                kakaoOnly(), "ml@example.com", "report@example.com", true, List.of("kakao:1"),
+                "https://discord.com/api/webhooks/1/abc"))).isEmpty();
     }
 
     @Test

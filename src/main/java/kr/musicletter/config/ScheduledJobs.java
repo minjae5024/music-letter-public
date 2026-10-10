@@ -1,5 +1,6 @@
 package kr.musicletter.config;
 
+import kr.musicletter.app.ops.InfraFailureMonitor;
 import kr.musicletter.app.ops.JobRunner.Job;
 import kr.musicletter.app.ops.OpsJobs;
 import org.slf4j.Logger;
@@ -25,9 +26,11 @@ public class ScheduledJobs {
     private static final String KST = "Asia/Seoul";
 
     private final OpsJobs jobs;
+    private final InfraFailureMonitor monitor;
 
-    public ScheduledJobs(OpsJobs jobs) {
+    public ScheduledJobs(OpsJobs jobs, InfraFailureMonitor monitor) {
         this.jobs = jobs;
+        this.monitor = monitor;
     }
 
     private void safely(Job job) {
@@ -59,6 +62,22 @@ public class ScheduledJobs {
     @Scheduled(initialDelayString = "PT15S", fixedDelayString = "PT10S")
     void outbox() {
         safely(Job.OUTBOX);
+    }
+
+    /** DB·Redis 핑(요청이 없는 밤에도 장애를 잡는다). 잡 락·JobRunner 를 거치지 않는다(Redis 가 죽어도 돈다). */
+    @Scheduled(initialDelayString = "PT30S", fixedDelayString = "PT1M")
+    void infraProbe() {
+        try {
+            monitor.probe();
+        } catch (RuntimeException e) {
+            log.warn("infra probe failed: {}", e.getClass().getSimpleName());
+        }
+    }
+
+    /** 12시간 넘게 처리하지 않은 신고를 다시 알린다(신고마다 한 번). */
+    @Scheduled(initialDelayString = "PT2M", fixedDelayString = "PT10M")
+    void reportReminder() {
+        safely(Job.REPORT_REMINDER);
     }
 
     @Scheduled(initialDelayString = "PT1M", fixedDelayString = "PT10M")
