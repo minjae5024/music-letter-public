@@ -1,0 +1,100 @@
+package kr.musicletter.web.api;
+
+import java.util.List;
+
+/** JSON API 응답·요청 모양. 프런트엔드의 src/types.ts 와 이름을 맞춘다. */
+public final class Dtos {
+
+    private Dtos() {
+    }
+
+    public record BoxPublic(String slug, String title, String description, int letterCount, int publishedCount,
+                            boolean sealed, String sealUntilText, String remaining, boolean owner, Long ownerBoxId,
+                            String shareUrl) {
+    }
+
+    /** paused: 주인이 편지 받기를 잠시 멈춘 박스(보내기 화면은 안내를 보이고 보내기를 막는다). */
+    public record SendPage(BoxPublic box, String submitKey, boolean searchAvailable, String unavailableMessage,
+                           boolean showSongs, boolean paused, String pausedMessage) {
+    }
+
+    /** 요청 JSON 에 빠진 boolean 은 false 다. 기본형으로 두면 Jackson 3 가 빠진 칸을 400 으로 거부한다. */
+    public static boolean flag(Boolean b) {
+        return Boolean.TRUE.equals(b);
+    }
+
+    public record SendRequest(String submitKey, String source, String songTitle, String songArtist, String videoId,
+                              String videoUrl, String message, Boolean showNickname, String nickname) {
+    }
+
+    public record Sent(String slug, String letterPublicId, int seq, boolean sealed, String sealUntilText,
+                       String boxTitle, String notifyToken) {
+    }
+
+    public record Reason(String name, String label) {
+    }
+
+    /**
+     * 편지 타일 한 장. thumb 은 30일 규칙 안의 썸네일(없으면 null), play 는 재생할 수 있는 영상 ID(없으면 null),
+     * id 는 주인에게만 준다. nicknamed 면 from 은 보낸 사람이 적은 별명이다(화면이 "(별명)"을 붙인다).
+     */
+    public record LetterTile(Long id, String publicId, String title, String artist, String from, boolean nicknamed,
+                             String meta,
+                             String thumb, String tone, String initial, String play, String note, String yt,
+                             String ytLabel, String message, String status, boolean unread, boolean canBlock,
+                             String pageUrl) {
+    }
+
+    public record SongsPage(BoxPublic box, List<LetterTile> tiles, int page, int totalPages, List<Reason> reasons) {
+    }
+
+    public record PublicLetter(BoxPublic box, LetterTile tile, String shareUrl, List<Reason> reasons) {
+    }
+
+    public record Notice(String notice) {
+    }
+
+    public record NotifyRequest(String token, String email) {
+    }
+
+    public record ReportRequest(String letterRef, String reason, String detail, String email, Boolean alsoBlock) {
+    }
+
+    public record BlockRequest(Boolean hideOthers) {
+    }
+
+    public record PauseRequest(Boolean paused) {
+    }
+
+    /** 관리자 직접 조치의 메모(선택). */
+    public record AdminNoteRequest(String note) {
+    }
+
+    public record CreateBox(String title, String description, String sealMode, String sealUntil) {
+    }
+
+    public record BoxSettings(String title, String description) {
+    }
+
+    public record SealRequest(String sealUntil) {
+    }
+
+    public record ChannelRequest(String channel) {
+    }
+
+    public record EmailRequest(String email) {
+    }
+
+    public record ConfirmRequest(String confirm) {
+    }
+
+    /** useLoginEmail: 선택 동의. 로그인 계정의 이메일로 새 편지 알림 받기. */
+    public record SignupRequest(Boolean ageOver14, Boolean agreeTerms, Boolean agreePrivacy, Boolean useLoginEmail) {
+    }
+
+    public record DevLoginRequest(String provider, String userId, String email, Boolean emailVerified) {
+    }
+
+    public record Next(String next) {
+    }
+}

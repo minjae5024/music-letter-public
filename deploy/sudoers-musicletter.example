@@ -1,0 +1,6 @@
+# /etc/sudoers.d/musicletter (sudo visudo -f /etc/sudoers.d/musicletter 로 편집)
+# GitHub Actions 가 SSH 로 접속하는 배포 사용자에게 배포 스크립트 하나만 비밀번호 없이 허용한다.
+# 스크립트(/opt/musicletter/deploy.sh)는 root:root 755, /opt/musicletter 는 root 소유여야 한다
+# (배포 사용자가 스크립트를 바꿀 수 있으면 root 권한을 얻게 된다). 업로드는 incoming/ 에만 한다.
+# 인자(커밋 해시, rollback)는 deploy.sh 가 형식을 검사하고 판 이름에만 쓴다.
+<배포 사용자> ALL=(root) NOPASSWD: /opt/musicletter/deploy.sh

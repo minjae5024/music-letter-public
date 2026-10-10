@@ -1,0 +1,11 @@
+# /etc/cloudflared/config.yml 의 ingress 목록에 아래 두 항목을 "기존 항목보다 위에" 추가한다.
+# 같은 hostname 안에서는 먼저 맞는 규칙이 이기므로 404 규칙을 위에 둔다(관리 화면·관리 API·Actuator를 인터넷에서 숨김).
+# 추가 뒤: sudo systemctl restart cloudflared  /  Cloudflare 대시보드에서 서브도메인 CNAME(터널) 연결.
+
+  - hostname: <musicletter 서브도메인>
+    path: ^/(admin|api/admin|actuator)(/|$)
+    service: http_status:404
+  - hostname: <musicletter 서브도메인>
+    service: http://localhost:8083
+    originRequest:
+      connectTimeout: 10s

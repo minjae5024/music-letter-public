@@ -1,0 +1,645 @@
+package kr.musicletter.infra.card;
+
+import java.awt.AlphaComposite;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Composite;
+import java.awt.Graphics2D;
+import java.awt.LinearGradientPaint;
+import java.awt.MultipleGradientPaint;
+import java.awt.RadialGradientPaint;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
+import java.awt.Shape;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Arc2D;
+import java.awt.geom.Area;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.Line2D;
+import java.awt.geom.Path2D;
+import java.awt.geom.Point2D;
+import java.awt.geom.Rectangle2D;
+import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import java.util.function.Consumer;
+
+/**
+ * 카드 그림 도구(Java2D): 팔레트, 바탕 그러데이션, 별, 잔무늬, 흐린 그림자, 유리판, 썸네일 칸, 엠블럼, 우표.
+ * 썸네일은 picture() 로만 그린다: 통째로(contain) 넣고 모서리만 AA 가림으로 둥글게 하며, 그 위에는 아무것도 그리지 않는다.
+ */
+final class CardArt {
+
+    static final Color NIGHT_DEEP = rgb(0x1b2026);
+    static final Color TEXT = rgb(0xEEEEEE);
+    static final Color MUTED = rgb(0xa6afb9);
+    static final Color MINT = rgb(0x4ECCA3);
+    static final Color MINT_LIGHT = rgb(0x7adbbb);
+    static final Color INK = rgb(0x14322a);
+    static final Color WHITE = Color.WHITE;
+    /** 그림이 없는 자리의 타일 색. */
+    static final Color[] TILES = {rgb(0x355f58), rgb(0x3e5468), rgb(0x4f4a66), rgb(0x5c4f45)};
+
+    private static final double[] STAR_RADII = {1.1, 1.3, 1.5, 1.8, 2.1, 2.5};
+    private static final double[] STAR_ALPHA = {0.3, 0.4, 0.5, 0.6, 0.75, 0.9};
+    private static final int GRAIN_SIZE = 128;
+    private static final int[] GRAIN = grainTile();
+
+    private CardArt() {
+    }
+
+    static Color rgb(int rgb) {
+        return new Color(rgb);
+    }
+
+    static Color alpha(Color c, double a) {
+        return new Color(c.getRed(), c.getGreen(), c.getBlue(), (int) Math.round(Math.max(0, Math.min(1, a)) * 255));
+    }
+
+    /** 제목으로 고르는 타일 색(같은 제목이면 늘 같은 색). */
+    static Color tile(String title) {
+        return TILES[Math.floorMod(title.hashCode(), TILES.length)];
+    }
+
+    // ───────────────────────── 바탕 ─────────────────────────
+
+    /**
+     * 바탕: 흐린 그러데이션을 4분의 1 크기로 그린 뒤 카드 전체(img, TYPE_INT_RGB)에 늘려 깔고, 같은 걸음에 필름 잔무늬를 더한다.
+     * 부드러운 면이라 차이가 없고 훨씬 빠르다. paint 는 원래 크기 좌표로 그린다. 판·글자·썸네일은 이 뒤에 그린다.
+     */
+    static void field(BufferedImage img, Consumer<Graphics2D> paint) {
+        int sw = img.getWidth() / 4;
+        int sh = img.getHeight() / 4;
+        BufferedImage small = new BufferedImage(sw, sh, BufferedImage.TYPE_INT_RGB);
+        Graphics2D sg = small.createGraphics();
+        sg.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        sg.scale(0.25, 0.25);
+        paint.accept(sg);
+        sg.dispose();
+        // 잔무늬(±3)를 더해도 넘치지 않게 채널을 3~252로 묶어 둔다(눈에 보이지 않는 차이).
+        int[] px = pixels(small);
+        for (int i = 0; i < px.length; i++) {
+            int p = px[i];
+            px[i] = Math.max(3, Math.min(252, p >> 16 & 0xff)) << 16 | Math.max(3, Math.min(252, p >> 8 & 0xff)) << 8
+                    | Math.max(3, Math.min(252, p & 0xff));
+        }
+        bilinear(px, sw, sh, pixels(img), img.getWidth(), img.getHeight(), null, true);
+    }
+
+    private static int[] pixels(BufferedImage img) {
+        return ((DataBufferInt) img.getRaster().getDataBuffer()).getData();
+    }
+
+    /**
+     * 쌍선형 크기 바꾸기(src sw×sh → dst w×h, 픽셀 가운데 기준, 가장자리는 늘려 쓴다). 줄마다 위아래 두 줄을 먼저 섞어
+     * Java2D 보간 그리기보다 몇 배 빠르다. hole 안은 건너뛰고(0으로 둔다), grain 이면 잔무늬 타일을 2px 단위로 더한다.
+     */
+    private static void bilinear(int[] src, int sw, int sh, int[] dst, int w, int h, Rectangle hole, boolean grain) {
+        int[] x0 = new int[w];
+        int[] x1 = new int[w];
+        int[] wx = new int[w];
+        for (int x = 0; x < w; x++) {
+            double sx = (x + 0.5) * sw / w - 0.5;
+            int i = (int) Math.floor(sx);
+            wx[x] = (int) Math.round((sx - i) * 256);
+            x0[x] = Math.max(0, Math.min(sw - 1, i));
+            x1[x] = Math.max(0, Math.min(sw - 1, i + 1));
+        }
+        int[] row = new int[sw];
+        for (int y = 0; y < h; y++) {
+            double sy = (y + 0.5) * sh / h - 0.5;
+            int j = (int) Math.floor(sy);
+            int wy = (int) Math.round((sy - j) * 256);
+            int r0 = Math.max(0, Math.min(sh - 1, j)) * sw;
+            int r1 = Math.max(0, Math.min(sh - 1, j + 1)) * sw;
+            for (int i = 0; i < sw; i++) {
+                row[i] = lerp(src[r0 + i], src[r1 + i], wy);
+            }
+            boolean skipRow = hole != null && y >= hole.y && y < hole.y + hole.height;
+            int noise = ((y >> 1) & (GRAIN_SIZE - 1)) * GRAIN_SIZE;
+            int o = y * w;
+            for (int x = 0; x < w; x++) {
+                if (skipRow && x == hole.x) {
+                    x += hole.width - 1;
+                    continue;
+                }
+                int p = lerp(row[x0[x]], row[x1[x]], wx[x]);
+                dst[o + x] = grain ? p + GRAIN[noise + ((x >> 1) & (GRAIN_SIZE - 1))] : p;
+            }
+        }
+    }
+
+    /** ARGB 네 채널을 둘씩 묶어 한 번에 섞는다(w: 0~256). */
+    private static int lerp(int a, int b, int w) {
+        int v = 256 - w;
+        int rb = (((a & 0xff00ff) * v + (b & 0xff00ff) * w) >>> 8) & 0xff00ff;
+        int ag = (((a >>> 8) & 0xff00ff) * v + ((b >>> 8) & 0xff00ff) * w) & 0xff00ff00;
+        return ag | rb;
+    }
+
+    /** CSS linear-gradient(deg, ...) 을 상자에 맞춘 칠. 180deg = 위에서 아래. */
+    static LinearGradientPaint linear(double x, double y, double w, double h, double deg, float[] stops, Color... colors) {
+        double a = Math.toRadians(deg);
+        double dx = Math.sin(a);
+        double dy = -Math.cos(a);
+        double half = (Math.abs(w * dx) + Math.abs(h * dy)) / 2;
+        double cx = x + w / 2;
+        double cy = y + h / 2;
+        return new LinearGradientPaint(new Point2D.Double(cx - dx * half, cy - dy * half),
+                new Point2D.Double(cx + dx * half, cy + dy * half), stops, colors);
+    }
+
+    /** CSS radial-gradient(rx ry at cx cy, ...): 가운데 색이 stops 끝에서 투명해지는 타원 빛. 끝 안쪽만 칠한다. */
+    static void radial(Graphics2D g, double cx, double cy, double rx, double ry, float[] stops, Color... colors) {
+        AffineTransform squash = new AffineTransform();
+        squash.translate(cx, cy);
+        squash.scale(1, ry / rx);
+        squash.translate(-cx, -cy);
+        g.setPaint(new RadialGradientPaint(new Point2D.Double(cx, cy), (float) rx, new Point2D.Double(cx, cy), stops,
+                colors, MultipleGradientPaint.CycleMethod.NO_CYCLE, MultipleGradientPaint.ColorSpaceType.SRGB, squash));
+        double reach = stops[stops.length - 1];
+        g.fill(new Rectangle2D.Double(cx - rx * reach, cy - ry * reach, rx * reach * 2, ry * reach * 2));
+    }
+
+    /** 빛 한 점: 가운데 color(a) → reach 에서 투명. */
+    static void glow(Graphics2D g, double cx, double cy, double rx, double ry, Color color, double a, float reach) {
+        radial(g, cx, cy, rx, ry, new float[] {0f, reach}, alpha(color, a), alpha(color, 0));
+    }
+
+    /** CSS radial-gradient(closest-side, ...) 를 상자(x, y, w, h)에 그린다. */
+    static void box(Graphics2D g, double x, double y, double w, double h, float[] stops, Color... colors) {
+        radial(g, x + w / 2, y + h / 2, w / 2, h / 2, stops, colors);
+    }
+
+    /** 별(작은 점) n개. 같은 seed 면 늘 같은 자리. avoid 안과 다른 별 30px 안에는 두지 않고, topBias 만큼은 위쪽 22%에 모은다. */
+    static void stars(Graphics2D g, long seed, int n, int w, int h, Shape avoid, double topBias, Color color) {
+        Random r = new Random(seed);
+        List<Point2D> placed = new ArrayList<>();
+        for (int tries = 0; placed.size() < n && tries < n * 300; tries++) {
+            double x = 8 + r.nextDouble() * (w - 16);
+            double y = r.nextDouble() < topBias ? 8 + r.nextDouble() * (h * 0.22 - 8) : 8 + r.nextDouble() * (h - 16);
+            double rad = STAR_RADII[r.nextInt(STAR_RADII.length)];
+            double a = STAR_ALPHA[r.nextInt(STAR_ALPHA.length)];
+            if ((avoid != null && avoid.contains(x, y)) || placed.stream().anyMatch(p -> p.distanceSq(x, y) < 900)) {
+                continue;
+            }
+            placed.add(new Point2D.Double(x, y));
+            g.setColor(alpha(color, a));
+            g.fill(new Ellipse2D.Double(x - rad, y - rad, rad * 2, rad * 2));
+        }
+    }
+
+    /** 네 갈래 반짝임(D): 끝이 둥근 곡선. */
+    static void sparkle(Graphics2D g, double cx, double cy, double r, Color color, double a) {
+        double k = r * 0.113;
+        Path2D p = new Path2D.Double();
+        p.moveTo(cx, cy - r);
+        p.curveTo(cx + k, cy - k, cx + k, cy - k, cx + r, cy);
+        p.curveTo(cx + k, cy + k, cx + k, cy + k, cx, cy + r);
+        p.curveTo(cx - k, cy + k, cx - k, cy + k, cx - r, cy);
+        p.curveTo(cx - k, cy - k, cx - k, cy - k, cx, cy - r);
+        p.closePath();
+        g.setColor(alpha(color, a));
+        g.fill(p);
+    }
+
+    /** 네 갈래 반짝임(E): 가운데로 모이는 2차 곡선. */
+    static void twinkle(Graphics2D g, double cx, double cy, double r, Color color, double a) {
+        Path2D p = new Path2D.Double();
+        p.moveTo(cx, cy - r);
+        p.quadTo(cx, cy, cx + r, cy);
+        p.quadTo(cx, cy, cx, cy + r);
+        p.quadTo(cx, cy, cx - r, cy);
+        p.quadTo(cx, cy, cx, cy - r);
+        p.closePath();
+        g.setColor(alpha(color, a));
+        g.fill(p);
+    }
+
+    /** 초승달: 큰 원에서 오른쪽 위로 비킨 원을 뺀다. */
+    static void moon(Graphics2D g, double cx, double cy, double r, Color color, double a) {
+        Area moon = new Area(circle(cx, cy, r));
+        moon.subtract(new Area(circle(cx + r * 0.426, cy - r * 0.283, r * 0.905)));
+        g.setColor(alpha(color, a));
+        g.fill(moon);
+    }
+
+    /** 잔무늬 타일: 밝기 ±3 안의 가우스 잡음을 세 채널에 같이 더할 값(n × 0x010101)으로 둔다. */
+    private static int[] grainTile() {
+        Random r = new Random(7);
+        int[] t = new int[GRAIN_SIZE * GRAIN_SIZE];
+        for (int i = 0; i < t.length; i++) {
+            t[i] = (int) Math.max(-3, Math.min(3, Math.round(r.nextGaussian() * 1.3))) * 0x010101;
+        }
+        return t;
+    }
+
+    // ───────────────────────── 그림자·유리판 ─────────────────────────
+
+    /**
+     * CSS box-shadow(dx dy blur color). 작게(1/4, 흐림이 작으면 1/2) 그린 가림판을 상자 흐림 세 번(가우스 근사)으로 흐리고
+     * 원래 크기로 늘려 그린다. CSS처럼 모양 안쪽에는 칠하지 않는다(안쪽 네모는 건너뛰고 남은 띠는 AA로 지운다).
+     */
+    static void shadow(Graphics2D g, Shape shape, Color color, double blur, double dx, double dy) {
+        double sigma = blur / 2;
+        int k = blur >= 24 ? 4 : 2;
+        int pad = (int) Math.ceil(sigma * 3) + 2;
+        Rectangle2D b = shape.getBounds2D();
+        int sw = (int) Math.ceil((b.getWidth() + pad * 2) / k);
+        int sh = (int) Math.ceil((b.getHeight() + pad * 2) / k);
+        int ox = (int) Math.round(b.getX() + dx) - pad;
+        int oy = (int) Math.round(b.getY() + dy) - pad;
+        BufferedImage mask = new BufferedImage(sw, sh, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D mg = mask.createGraphics();
+        mg.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        mg.scale(1.0 / k, 1.0 / k);
+        mg.translate(dx - ox, dy - oy);
+        mg.setColor(WHITE);
+        mg.fill(shape);
+        mg.dispose();
+        int[] px = pixels(mask);
+        int[] a = new int[px.length];
+        for (int i = 0; i < px.length; i++) {
+            a[i] = px[i] >>> 24;
+        }
+        double s = sigma / k;
+        int radius = Math.max(1, (int) Math.round((Math.sqrt(1 + 4 * s * s) - 1) / 2));
+        for (int pass = 0; pass < 3; pass++) {
+            boxBlur(a, sw, sh, radius, true);
+            boxBlur(a, sw, sh, radius, false);
+        }
+        int rgb = color.getRGB() & 0xffffff;
+        for (int i = 0; i < px.length; i++) {
+            px[i] = a[i] << 24 | rgb;
+        }
+        Rectangle2D in = inner(shape);
+        Rectangle hole = in == null ? null : new Rectangle((int) Math.ceil(in.getX()) - ox,
+                (int) Math.ceil(in.getY()) - oy, (int) Math.floor(in.getWidth()) - 1, (int) Math.floor(in.getHeight()) - 1);
+        BufferedImage layer = new BufferedImage(sw * k, sh * k, BufferedImage.TYPE_INT_ARGB);
+        bilinear(px, sw, sh, pixels(layer), sw * k, sh * k, hole, false);
+        // 지우는 띠는 건너뛴 네모 안쪽까지 3px 겹쳐서, 띠 안쪽 AA 경계가 이미 비어 있는 곳에 떨어지게 한다.
+        Area band = new Area(shape);
+        if (in != null) {
+            band.subtract(new Area(new Rectangle2D.Double(in.getX() + 3, in.getY() + 3, in.getWidth() - 6,
+                    in.getHeight() - 6)));
+        }
+        Graphics2D lg = layer.createGraphics();
+        lg.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        lg.setComposite(AlphaComposite.DstOut);
+        lg.translate(-ox, -oy);
+        lg.fill(band);
+        lg.dispose();
+        Composite old = g.getComposite();
+        g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, color.getAlpha() / 255f));
+        g.drawImage(layer, ox, oy, null);
+        g.setComposite(old);
+    }
+
+    /** 모양 안에 꼭 들어가는 네모(둥근 네모는 모서리 반지름의 0.3만큼 더 안쪽). 모르는 모양이면 null. */
+    private static Rectangle2D inner(Shape shape) {
+        double d;
+        if (shape instanceof RoundRectangle2D r) {
+            d = Math.max(r.getArcWidth(), r.getArcHeight()) / 2 * 0.3 + 1;
+        } else if (shape instanceof Rectangle2D) {
+            d = 1;
+        } else {
+            return null;
+        }
+        Rectangle2D b = shape.getBounds2D();
+        return new Rectangle2D.Double(b.getX() + d, b.getY() + d, b.getWidth() - d * 2, b.getHeight() - d * 2);
+    }
+
+    private static void boxBlur(int[] a, int w, int h, int r, boolean horizontal) {
+        int n = horizontal ? w : h;
+        int lines = horizontal ? h : w;
+        int step = horizontal ? 1 : w;
+        int[] line = new int[n];
+        int div = r * 2 + 1;
+        for (int l = 0; l < lines; l++) {
+            int start = horizontal ? l * w : l;
+            for (int i = 0; i < n; i++) {
+                line[i] = a[start + i * step];
+            }
+            int sum = 0;
+            for (int i = -r; i <= r; i++) {
+                sum += line[Math.max(0, Math.min(n - 1, i))];
+            }
+            for (int i = 0; i < n; i++) {
+                a[start + i * step] = sum / div;
+                sum += line[Math.min(n - 1, i + r + 1)] - line[Math.max(0, i - r)];
+            }
+        }
+    }
+
+    /** 유리판: 위 top → 아래 bottom 으로 옅어지는 흰 면과 1.5px 흰 테(border). */
+    static void glass(Graphics2D g, RoundRectangle2D r, double top, double bottom, double border) {
+        g.setPaint(new LinearGradientPaint((float) r.getX(), (float) r.getY(), (float) r.getX(), (float) r.getMaxY(),
+                new float[] {0f, 1f}, new Color[] {alpha(WHITE, top), alpha(WHITE, bottom)}));
+        g.fill(r);
+        g.setStroke(new BasicStroke(1.5f));
+        g.setColor(alpha(WHITE, border));
+        g.draw(inset(r, 0.75));
+    }
+
+    static RoundRectangle2D round(double x, double y, double w, double h, double radius) {
+        return new RoundRectangle2D.Double(x, y, w, h, radius * 2, radius * 2);
+    }
+
+    static RoundRectangle2D inset(RoundRectangle2D r, double d) {
+        return new RoundRectangle2D.Double(r.getX() + d, r.getY() + d, r.getWidth() - d * 2, r.getHeight() - d * 2,
+                Math.max(0, r.getArcWidth() - d * 2), Math.max(0, r.getArcHeight() - d * 2));
+    }
+
+    static Ellipse2D circle(double cx, double cy, double r) {
+        return new Ellipse2D.Double(cx - r, cy - r, r * 2, r * 2);
+    }
+
+    // ───────────────────────── 썸네일 칸 ─────────────────────────
+
+    /**
+     * 그림을 (x, y, w, h) 칸에 통째로 넣는다: 자르지 않고 비율대로 줄여(contain) 가운데 두고, 남는 칸은 어두운 면으로 채운다.
+     * 모서리는 ARGB 판에 AA 가림을 그리고 SrcIn 으로만 둥글게 한다. 그림 자체에는 색·투명도·효과를 더하지 않는다.
+     */
+    static void picture(Graphics2D g, BufferedImage src, int x, int y, int w, int h, double radius) {
+        BufferedImage layer = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D lg = layer.createGraphics();
+        lg.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        lg.setColor(WHITE);
+        lg.fill(round(0, 0, w, h, radius));
+        lg.setComposite(AlphaComposite.SrcIn);
+        double s = Math.min(w / (double) src.getWidth(), h / (double) src.getHeight());
+        // 아주 길쭉한 그림도 한 줄은 남긴다(0이면 BufferedImage 를 만들 수 없다).
+        int dw = Math.max(1, Math.min(w, (int) Math.round(src.getWidth() * s)));
+        int dh = Math.max(1, Math.min(h, (int) Math.round(src.getHeight() * s)));
+        if (dw < w || dh < h) {
+            lg.setColor(NIGHT_DEEP);
+            lg.fillRect(0, 0, w, h);
+        }
+        lg.drawImage(resize(src, dw, dh), (w - dw) / 2, (h - dh) / 2, null);
+        lg.dispose();
+        g.drawImage(layer, x, y, null);
+    }
+
+    /** 그림 바깥 1px 테(CSS 0 0 0 1px). 그림 위에는 닿지 않는다. */
+    static void ring(Graphics2D g, int x, int y, int w, int h, double radius, double a) {
+        g.setColor(alpha(WHITE, a));
+        g.setStroke(new BasicStroke(1f));
+        g.draw(round(x - 0.5, y - 0.5, w + 1, h + 1, radius + 0.5));
+    }
+
+    /** 그림을 w×h 로: 반씩 줄여(2×2 평균) 두 배 안쪽까지 간 뒤 쌍선형으로 맞춘다. */
+    static BufferedImage resize(BufferedImage src, int w, int h) {
+        BufferedImage near = halveTo(src, w, h);
+        if (near.getWidth() == w && near.getHeight() == h) {
+            return near;
+        }
+        if (near.getType() != BufferedImage.TYPE_INT_RGB) {
+            BufferedImage rgb = new BufferedImage(near.getWidth(), near.getHeight(), BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = rgb.createGraphics();
+            g.drawImage(near, 0, 0, null);
+            g.dispose();
+            near = rgb;
+        }
+        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        bilinear(pixels(near), near.getWidth(), near.getHeight(), pixels(out), w, h, null, false);
+        return out;
+    }
+
+    /** 크게 줄일 때는 반씩 여러 번 줄여(2×2 평균) 무늬가 깨지지 않게 한다. 목표의 두 배보다 작아지면 멈춘다. */
+    private static BufferedImage halveTo(BufferedImage src, int w, int h) {
+        BufferedImage cur = src;
+        while (cur.getWidth() / 2 >= w && cur.getHeight() / 2 >= h) {
+            BufferedImage half = new BufferedImage(cur.getWidth() / 2, cur.getHeight() / 2, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = half.createGraphics();
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(cur, 0, 0, half.getWidth(), half.getHeight(), null);
+            g.dispose();
+            cur = half;
+        }
+        return cur;
+    }
+
+    /** 그림이 없는 편지의 그림 자리(w×h): 타일 색 그러데이션 위에 별과 엠블럼. 864×486 시안을 비율대로 줄인다. */
+    static BufferedImage tileArt(int w, int h, Color tile) {
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+        double k = w / 864.0;
+        float[] hsb = Color.RGBtoHSB(tile.getRed(), tile.getGreen(), tile.getBlue(), null);
+        Color light = Color.getHSBColor(hsb[0], Math.min(1, hsb[1] * 1.35f), Math.min(1, hsb[2] * 1.35f));
+        Color dark = Color.getHSBColor(hsb[0], hsb[1] * 0.96f, hsb[2] * 0.63f);
+        Color highlight = Color.getHSBColor(hsb[0] + 13 / 360f, 0.47f, 0.9f);
+        Color next = TILES[(indexOf(tile) + 1) % TILES.length];
+        g.setPaint(linear(0, 0, w, h, 150, new float[] {0f, 0.5f, 1f}, light, tile, dark));
+        g.fillRect(0, 0, w, h);
+        glow(g, w * 0.08, h, 520 * k, 380 * k, next, 0.6, 0.72f);
+        glow(g, w * 0.82, h * 0.16, 440 * k, 320 * k, highlight, 0.5, 0.7f);
+        double[][] dots = {{70, 64, 2, .55}, {142, 128, 1.4, .45}, {96, 210, 1.6, .35}, {768, 300, 1.6, .4},
+            {808, 410, 2, .5}, {700, 70, 1.2, .6}, {610, 40, 1.6, .45}};
+        for (double[] d : dots) {
+            g.setColor(alpha(WHITE, d[3]));
+            g.fill(circle(d[0] * k, d[1] * k, Math.max(0.8, d[2] * k)));
+        }
+        sparkle(g, 752 * k, 112 * k, 13.5 * k, WHITE, 0.75);
+        emblem(g, 162 * k, 54 * k, 540 * k);
+        g.dispose();
+        return img;
+    }
+
+    private static int indexOf(Color tile) {
+        for (int i = 0; i < TILES.length; i++) {
+            if (TILES[i].equals(tile)) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    // ───────────────────────── 엠블럼·아이콘·우표 ─────────────────────────
+
+    /** 엠블럼(레코드 + 열린 편지 봉투). 시안 SVG(viewBox 0 0 220 156)를 옮겼다. (x, y)에서 폭 w. */
+    static void emblem(Graphics2D g0, double x, double y, double w) {
+        Graphics2D g = (Graphics2D) g0.create();
+        g.translate(x, y);
+        g.scale(w / 220, w / 220);
+        g.setColor(alpha(rgb(0x0d1115), 0.4));
+        g.fill(new Ellipse2D.Double(41, 137, 138, 10));
+
+        AffineTransform base = g.getTransform();
+        g.rotate(Math.toRadians(11), 139, 69);
+        g.setColor(rgb(0x1f252c));
+        g.fill(circle(139, 66, 55));
+        g.setStroke(new BasicStroke(1f));
+        g.setColor(rgb(0x5f7a72));
+        g.draw(circle(139, 66, 55));
+        g.setStroke(new BasicStroke(0.6f));
+        g.setColor(alpha(rgb(0x4a5c57), 0.7));
+        for (int r = 48; r >= 33; r -= 5) {
+            g.draw(circle(139, 66, r));
+        }
+        g.setStroke(new BasicStroke(2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
+        g.setColor(alpha(rgb(0xa4c7b8), 0.25));
+        g.draw(new Arc2D.Double(90, 17, 98, 98, 132.5, -53.1, Arc2D.OPEN));
+        g.draw(new Arc2D.Double(90, 17, 98, 98, -52.4, -45.7, Arc2D.OPEN));
+        g.setColor(MINT);
+        g.fill(circle(139, 66, 21));
+        note(g, INK, 2f);
+
+        g.setTransform(base);
+        g.rotate(Math.toRadians(-8), 97, 104);
+        g.setStroke(new BasicStroke(1f));
+        Path2D back = poly(33, 69, 96, 31, 158, 69, 158, 130, 33, 130);
+        g.setColor(rgb(0x3c8a70));
+        g.fill(back);
+        g.setColor(rgb(0x8fd1b8));
+        g.draw(back);
+        g.setColor(rgb(0xe4ebe6));
+        g.fill(new RoundRectangle2D.Double(43, 52, 106, 70, 6, 6));
+        g.setColor(alpha(rgb(0x6f8f80), 0.55));
+        g.draw(new Line2D.Double(59, 67, 100, 67));
+        g.draw(new Line2D.Double(59, 74, 122, 74));
+        g.draw(new Line2D.Double(59, 81, 108, 81));
+        Path2D front = new Path2D.Double();
+        front.moveTo(33, 69);
+        front.lineTo(96, 106);
+        front.lineTo(158, 69);
+        front.lineTo(158, 130);
+        front.quadTo(158, 135, 153, 135);
+        front.lineTo(38, 135);
+        front.quadTo(33, 135, 33, 130);
+        front.closePath();
+        g.setColor(rgb(0x5fb393));
+        g.fill(front);
+        g.setColor(rgb(0x9fdcc4));
+        g.draw(front);
+        g.setColor(alpha(rgb(0x3f8c71), 0.7));
+        g.draw(new Line2D.Double(34, 130, 81, 90));
+        g.draw(new Line2D.Double(157, 130, 110, 90));
+        g.setColor(rgb(0x7fc7ab));
+        g.fill(poly(34, 131, 95, 89, 157, 131));
+        g.setColor(rgb(0x1f4a3c));
+        g.fill(circle(96, 108, 10));
+        Path2D heart = new Path2D.Double();
+        heart.moveTo(96, 112);
+        heart.curveTo(94, 110, 90, 108, 90, 105);
+        heart.curveTo(89.34, 101, 95.34, 100, 96, 104);
+        heart.curveTo(96.66, 100, 102.66, 101, 102, 105);
+        heart.curveTo(102, 108, 98, 110, 96, 112);
+        heart.closePath();
+        g.setColor(rgb(0xb5e6d1));
+        g.fill(heart);
+        g.dispose();
+    }
+
+    /** 이음표(♫) 원본 좌표(엠블럼 라벨 자리, viewBox 123.5 53 26 26). */
+    private static void note(Graphics2D g, Color color, float stroke) {
+        g.setColor(color);
+        g.setStroke(new BasicStroke(stroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_MITER));
+        Path2D p = new Path2D.Double();
+        p.moveTo(133, 60);
+        p.lineTo(133, 72);
+        p.moveTo(133, 61);
+        p.lineTo(146, 58);
+        p.lineTo(146, 69);
+        g.draw(p);
+        g.fill(new Ellipse2D.Double(126.4, 69.5, 7.2, 5));
+        g.fill(new Ellipse2D.Double(139.4, 66.5, 7.2, 5));
+    }
+
+    /** 이음표 아이콘을 (x, y)의 size 칸에 그린다. */
+    static void noteIcon(Graphics2D g0, double x, double y, double size, Color color, float stroke) {
+        Graphics2D g = (Graphics2D) g0.create();
+        g.translate(x, y);
+        g.scale(size / 26, size / 26);
+        g.translate(-123.5, -53);
+        note(g, color, stroke);
+        g.dispose();
+    }
+
+    /** 앱 아이콘: 민트 둥근 네모에 짙은 이음표. */
+    static void appIcon(Graphics2D g, double x, double y, double size) {
+        g.setColor(MINT);
+        g.fill(round(x, y, size, size, size / 4));
+        double glyph = size * 30 / 48;
+        noteIcon(g, x + (size - glyph) / 2, y + (size - glyph) / 2, glyph, INK, 2.2f);
+    }
+
+    /** 편지 우표(D): 9도 기운 둥근 네모, 민트 점선 테와 안쪽 가는 테, 가운데 이음표. 96×114 시안 기준 비율. */
+    static void letterStamp(Graphics2D g0, double x, double y, double w, double h, Color fill) {
+        double k = w / 96;
+        Graphics2D g = (Graphics2D) g0.create();
+        g.rotate(Math.toRadians(9), x + w / 2, y + h / 2);
+        RoundRectangle2D outer = round(x, y, w, h, 10 * k);
+        g.setColor(fill);
+        g.fill(outer);
+        g.setColor(MINT_LIGHT);
+        g.setStroke(new BasicStroke((float) (3 * k), BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f,
+                new float[] {(float) (8 * k), (float) (5 * k)}, 0f));
+        g.draw(inset(outer, 1.5 * k));
+        g.setColor(alpha(MINT_LIGHT, 0.45));
+        g.setStroke(new BasicStroke((float) (1.5 * k)));
+        g.draw(inset(round(x + 7 * k, y + 7 * k, w - 14 * k, h - 14 * k, 5 * k), 0.75 * k));
+        double glyph = 46 * k;
+        noteIcon(g, x + (w - glyph) / 2, y + (h - glyph) / 2, glyph, MINT_LIGHT, 2f);
+        g.dispose();
+    }
+
+    /** 박스 우표(E): 8도 기운 네모, 흰 점선 테, 민트 그러데이션 면에 음표 하나. 108×124 시안 크기. */
+    static void boxStamp(Graphics2D g0, double x, double y) {
+        double w = 108;
+        double h = 124;
+        Graphics2D g = (Graphics2D) g0.create();
+        g.rotate(Math.toRadians(8), x + w / 2, y + h / 2);
+        Rectangle2D outer = new Rectangle2D.Double(x, y, w, h);
+        shadow(g, outer, alpha(Color.BLACK, 0.35), 24, 0, 10);
+        g.setColor(alpha(NIGHT_DEEP, 0.85));
+        g.fill(outer);
+        g.setColor(alpha(TEXT, 0.62));
+        g.setStroke(new BasicStroke(2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[] {6f, 4f}, 0f));
+        g.draw(new Rectangle2D.Double(x + 1, y + 1, w - 2, h - 2));
+        g.setPaint(linear(x + 10, y + 10, w - 20, h - 20, 160, new float[] {0f, 1f}, rgb(0x3c8a70), rgb(0x234a3e)));
+        g.fill(new Rectangle2D.Double(x + 10, y + 10, w - 20, h - 20));
+        Graphics2D n = (Graphics2D) g.create();
+        n.translate(x + (w - 46) / 2, y + (h - 46) / 2);
+        n.scale(46 / 24.0, 46 / 24.0);
+        n.setColor(rgb(0xe4ebe6));
+        n.setStroke(new BasicStroke(1.7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        n.draw(circle(8, 18, 4));
+        Path2D stem = new Path2D.Double();
+        stem.moveTo(12, 18);
+        stem.lineTo(12, 2);
+        stem.lineTo(19, 6);
+        n.draw(stem);
+        n.dispose();
+        g.dispose();
+    }
+
+    /** 소인 물결: 반 마디 seg, 높이 amp 의 2차 곡선을 n번 이은 줄을 rows 줄(간격 gap). */
+    static Path2D waves(double x, double y, double seg, double amp, int n, int rows, double gap) {
+        Path2D p = new Path2D.Double();
+        for (int row = 0; row < rows; row++) {
+            double cy = y + row * gap;
+            p.moveTo(x, cy);
+            for (int i = 0; i < n; i++) {
+                double x0 = x + i * seg;
+                p.quadTo(x0 + seg / 2, cy + (i % 2 == 0 ? -amp : amp), x0 + seg, cy);
+            }
+        }
+        return p;
+    }
+
+    private static Path2D poly(double... xy) {
+        Path2D p = new Path2D.Double();
+        p.moveTo(xy[0], xy[1]);
+        for (int i = 2; i < xy.length; i += 2) {
+            p.lineTo(xy[i], xy[i + 1]);
+        }
+        p.closePath();
+        return p;
+    }
+
+}

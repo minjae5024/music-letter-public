@@ -1,0 +1,11 @@
+# 줄 끝과 실행 파일. Windows 에서 커밋해도 서버·CI(Linux)에서 그대로 돌게 한다.
+# 실행 권한은 따로 올린다: git add --chmod=+x gradlew (README "첫 커밋").
+/gradlew        text eol=lf
+*.sh            text eol=lf
+deploy/**       text eol=lf
+*.bat           text eol=crlf
+*.jar           binary
+*.otf           binary
+*.woff2         binary
+*.png           binary
+*.jpg           binary

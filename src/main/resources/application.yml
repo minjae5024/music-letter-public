@@ -1,0 +1,161 @@
+# Music Letter 공통 설정. 비밀값은 환경 변수(운영: /etc/musicletter.env)로만 들어온다.
+# 환경 변수 목록과 설명은 deploy/musicletter.env.example 에 있다.
+
+spring:
+  application:
+    name: musicletter
+  main:
+    banner-mode: off
+  # 종료: 요청 마무리 20초 + 돌던 잡 마무리 15초. systemd TimeoutStopSec(45초) 안에 끝나야 잡 락이 남지 않는다.
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  task:
+    scheduling:
+      shutdown:
+        await-termination: true
+        await-termination-period: 15s
+  datasource:
+    url: ${ML_DB_URL:jdbc:mysql://127.0.0.1:3306/musicletter?connectionTimeZone=UTC&characterEncoding=UTF-8}
+    username: ${ML_DB_USER:musicletter}
+    password: ${ML_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 5000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  data:
+    redis:
+      repositories:
+        enabled: false
+      host: ${ML_REDIS_HOST:127.0.0.1}
+      port: ${ML_REDIS_PORT:6379}
+      database: ${ML_REDIS_DB:2}
+      # 운영: ml:* 키만 쓸 수 있는 전용 ACL 사용자(README 서버 준비). 비어 있으면 인증 없이 붙는다(로컬).
+      username: ${ML_REDIS_USER:}
+      password: ${ML_REDIS_PASSWORD:}
+      timeout: 2s
+  # 익명 세션(로그인 대기·완료 화면 플래시)은 2시간. 로그인하면 LoginCompletion 이 30일로 늘린다.
+  session:
+    timeout: 2h
+    data:
+      redis:
+        namespace: "ml:sess"
+  mail:
+    host: ${ML_MAIL_HOST:smtp.gmail.com}
+    port: ${ML_MAIL_PORT:587}
+    username: ${ML_MAIL_USER:}
+    password: ${ML_MAIL_APP_PASSWORD:}
+    default-encoding: UTF-8
+    properties:
+      "[mail.smtp.auth]": true
+      "[mail.smtp.starttls.enable]": true
+      "[mail.smtp.starttls.required]": true
+      "[mail.smtp.connectiontimeout]": 5000
+      "[mail.smtp.timeout]": 5000
+      "[mail.smtp.writetimeout]": 5000
+  web:
+    resources:
+      # Vite 가 만든 /assets/* 는 이름에 해시가 있어 오래 캐시해도 된다. index.html 은 ShellTemplate 이 no-store 로 낸다.
+      cache:
+        cachecontrol:
+          max-age: 7d
+          cache-public: true
+
+server:
+  port: ${ML_PORT:8083}
+  shutdown: graceful
+  # cloudflared(같은 서버의 localhost)가 붙이는 X-Forwarded-Proto/For 만 믿는다.
+  # OAuth 콜백 주소 검증·로그인 리다이렉트가 https 바깥 주소 기준으로 맞아야 한다. Tailscale 직접 접속은 그대로.
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      internal-proxies: '127\.0\.0\.1|0:0:0:0:0:0:0:1|::1'
+      # OAuth 콜백 주소({baseUrl})는 Host 헤더로 정한다. Boot 기본값은 X-Forwarded-Host·Port 를 믿는데,
+      # 터널을 거친 요청에는 이용자가 보낸 그 헤더가 남을 수 있어 끈다(MlClientRegistrations).
+      host-header: ""
+      port-header: ""
+    use-relative-redirects: true
+  # 세션 쿠키(ML_SESSION·HttpOnly·SameSite=Lax·Secure)는 SessionCookieConfig 가 정한다(내장 서버·테스트 공통).
+  error:
+    whitelabel:
+      enabled: false
+    include-stacktrace: never
+    include-message: never
+
+management:
+  server:
+    port: ${ML_MANAGEMENT_PORT:9083}
+    address: 127.0.0.1
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: never
+  info:
+    env:
+      enabled: false
+
+ml:
+  base-url: ${ML_BASE_URL:http://localhost:8083}
+  contact-email: ${ML_CONTACT_EMAIL:}
+  operator-name: ${ML_OPERATOR_NAME:Music Letter 운영자}
+  donation-url: ${ML_DONATION_URL:}
+  dev-login: false
+  youtube:
+    mode: ${ML_YT_MODE:auto}
+    api-key: ${ML_YT_API_KEY:}
+    search-daily-limit: ${ML_YT_SEARCH_DAILY_LIMIT:95}
+    units-daily-limit: ${ML_YT_UNITS_DAILY_LIMIT:9000}
+  mail:
+    mode: ${ML_MAIL_MODE:smtp}
+    from: ${ML_MAIL_FROM:${ML_MAIL_USER:}}
+    daily-limit: ${ML_MAIL_DAILY_LIMIT:450}
+  kakao:
+    mode: ${ML_KAKAO_MODE:auto}
+  oauth:
+    naver:
+      client-id: ${ML_OAUTH_NAVER_ID:}
+      client-secret: ${ML_OAUTH_NAVER_SECRET:}
+    kakao:
+      client-id: ${ML_OAUTH_KAKAO_ID:}
+      client-secret: ${ML_OAUTH_KAKAO_SECRET:}
+    google:
+      client-id: ${ML_OAUTH_GOOGLE_ID:}
+      client-secret: ${ML_OAUTH_GOOGLE_SECRET:}
+  security:
+    crypto-key: ${ML_CRYPTO_KEY:}
+    hash-pepper: ${ML_HASH_PEPPER:}
+    sender-cookie-key: ${ML_SENDER_COOKIE_KEY:}
+    secure-cookies: ${ML_SECURE_COOKIES:true}
+    admin-cidrs: ${ML_ADMIN_CIDRS:100.64.0.0/10,fd7a:115c:a1e0::/48}
+  admin:
+    provider-ids: ${ML_ADMIN_PROVIDER_IDS:}
+  discord:
+    webhook-url: ${ML_DISCORD_WEBHOOK_URL:}
+  analytics:
+    ga-measurement-id: ${ML_GA_MEASUREMENT_ID:}
+  storage:
+    banned-words-file: ${ML_BANNED_WORDS_FILE:}
+    card-cache-dir: ${ML_CARD_CACHE_DIR:/var/lib/musicletter/cards}
+    card-cache-max-bytes: 2147483648
+  rate-limit:
+    sender-box-daily: ${ML_RL_SENDER_BOX_DAILY:5}
+    ip-box-daily: ${ML_RL_IP_BOX_DAILY:20}
+    box-daily: ${ML_RL_BOX_DAILY:300}
+    sender-cooldown-sec: ${ML_RL_SENDER_COOLDOWN_SEC:10}
+    ip-send-per-min: ${ML_RL_IP_SEND_PER_MIN:10}
+    ip-search-per-min: ${ML_RL_IP_SEARCH_PER_MIN:20}
+    global-send-per-min: ${ML_RL_GLOBAL_SEND_PER_MIN:120}
+  jobs:
+    enabled: true

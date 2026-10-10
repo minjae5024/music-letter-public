@@ -1,0 +1,132 @@
+package kr.musicletter.app.ops;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Supplier;
+import kr.musicletter.infra.discord.DiscordNotifier;
+import kr.musicletter.infra.redis.JobLock;
+import kr.musicletter.infra.redis.RedisCounters;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.stereotype.Component;
+
+/**
+ * 배치 잡 공통 실행기: Redis 락으로 겹침 방지, 마지막 성공 시각 기록(관리 화면·메트릭), 실패 시 디스코드.
+ */
+@Component
+public class JobRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(JobRunner.class);
+
+    public enum Job {
+        SEAL_OPEN("봉인 개봉", Duration.ofMinutes(5)),
+        OUTBOX("알림 발송", Duration.ofMinutes(10)),
+        DIGEST("저녁 요약", Duration.ofMinutes(10)),
+        SNAPSHOT_REFRESH("영상 정보 갱신(30일 규칙)", Duration.ofMinutes(30)),
+        KAKAO_REFRESH("카카오 토큰 갱신", Duration.ofMinutes(30)),
+        RETENTION("보관 기간 정리", Duration.ofMinutes(30)),
+        DAILY_METRICS("일일 집계", Duration.ofMinutes(10)),
+        DISCORD_SUMMARY("디스코드 일일 요약", Duration.ofMinutes(5)),
+        QUOTA_MIRROR("쿼터 기록", Duration.ofMinutes(5)),
+        TEMP_BLOCK_REMINDER("임시조치 만료 알림", Duration.ofMinutes(5));
+
+        private final String label;
+        private final Duration lockTtl;
+
+        Job(String label, Duration lockTtl) {
+            this.label = label;
+            this.lockTtl = lockTtl;
+        }
+
+        public String label() {
+            return label;
+        }
+    }
+
+    /** 잡이 일을 다 하지 못했을 때. 메시지는 디스코드 경보에 그대로 나가므로 개인정보를 넣지 않는다. */
+    public static class JobFailedException extends RuntimeException {
+
+        public JobFailedException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    private final JobLock lock;
+    private final RedisCounters counters;
+    private final MlMetrics metrics;
+    private final DiscordNotifier discord;
+    private final Clock clock;
+
+    public JobRunner(JobLock lock, RedisCounters counters, MlMetrics metrics, DiscordNotifier discord, Clock clock) {
+        this.lock = lock;
+        this.counters = counters;
+        this.metrics = metrics;
+        this.discord = discord;
+        this.clock = clock;
+    }
+
+    /** 잡을 실행하고 결과 요약을 돌려준다. 이미 실행 중이면 빈 값. */
+    public Optional<Object> run(Job job, Supplier<Object> work) {
+        Optional<String> token;
+        try {
+            token = lock.tryLock(job.name(), job.lockTtl);
+        } catch (RuntimeException e) {
+            log.warn("job {} lock unavailable, running without lock: {}", job, e.getClass().getSimpleName());
+            token = Optional.of("no-lock");
+        }
+        if (token.isEmpty()) {
+            return Optional.empty();
+        }
+        MDC.put("reqId", "job-" + job.name().toLowerCase());
+        long start = System.nanoTime();
+        try {
+            Object result = work.get();
+            Instant now = clock.instant();
+            try {
+                counters.setPersistent("ml:job:last:" + job.name(), String.valueOf(now.getEpochSecond()));
+            } catch (RuntimeException ignored) {
+                // 기록 실패는 잡 실패가 아니다.
+            }
+            metrics.jobSucceeded(job.name(), now.getEpochSecond());
+            long ms = (System.nanoTime() - start) / 1_000_000;
+            if (result instanceof Number n && n.longValue() == 0 && (job == Job.OUTBOX || job == Job.SEAL_OPEN)) {
+                log.trace("job {} idle", job);
+            } else {
+                log.info("job {} done in {}ms: {}", job, ms, result);
+            }
+            return Optional.ofNullable(result);
+        } catch (RuntimeException e) {
+            log.error("job {} failed", job, e);
+            String reason = e instanceof JobFailedException ? e.getMessage() : e.getClass().getSimpleName();
+            discord.alert("job-" + job.name(), "배치 잡 실패: " + job.label() + " (" + reason + ")");
+            throw e;
+        } finally {
+            MDC.remove("reqId");
+            if (!"no-lock".equals(token.get())) {
+                try {
+                    lock.unlock(job.name(), token.get());
+                } catch (RuntimeException ignored) {
+                    // 락은 TTL로 풀린다.
+                }
+            }
+        }
+    }
+
+    public Map<Job, Instant> lastSuccess() {
+        Map<Job, Instant> out = new LinkedHashMap<>();
+        for (Job job : Job.values()) {
+            try {
+                String v = counters.getString("ml:job:last:" + job.name());
+                out.put(job, v == null ? null : Instant.ofEpochSecond(Long.parseLong(v)));
+            } catch (RuntimeException e) {
+                out.put(job, null);
+            }
+        }
+        return out;
+    }
+}

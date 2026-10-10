@@ -1,0 +1,61 @@
+package kr.musicletter.flow;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import kr.musicletter.support.IntegrationTest;
+import org.junit.jupiter.api.Test;
+
+/** Flyway V1~V5 가 빈 MySQL 8.4 에 만든 모양: 표 14개, 멱등·중복 방지 유니크 키, utf8mb4. */
+class SchemaIntegrationTest extends IntegrationTest {
+
+    @Test
+    void 표_14개를_utf8mb4_로_만든다() {
+        List<String> tables = jdbc.queryForList("""
+                SELECT table_name FROM information_schema.tables
+                WHERE table_schema = DATABASE() AND table_name <> 'flyway_schema_history'
+                ORDER BY table_name""", String.class);
+
+        assertThat(tables).containsExactly("daily_metrics", "email_verification", "event_log", "kakao_token", "letter",
+                "letter_notify_subscription", "member", "member_terms", "music_box", "notification_outbox",
+                "quota_daily", "report", "sender_ban", "sender_block");
+        assertThat(jdbc.queryForList("""
+                SELECT DISTINCT table_collation FROM information_schema.tables
+                WHERE table_schema = DATABASE() AND table_name <> 'flyway_schema_history'""", String.class))
+                .containsExactly("utf8mb4_0900_ai_ci");
+        assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success = 1 ORDER BY installed_rank",
+                String.class)).containsExactly("1", "2", "3", "4", "5");
+        // V2: 직접 적은 노래를 위해 영상 ID 는 선택 값. V3: 적은 노래는 제목(song_title)·가수(song_artist) 두 칸.
+        // V4: 카드용 큰 썸네일(API가 maxres 를 줄 때만).
+        assertThat(count("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()"
+                + " AND table_name = 'letter' AND column_name = 'thumbnail_large_url'")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT is_nullable FROM information_schema.columns WHERE table_schema = DATABASE()"
+                + " AND table_name = 'letter' AND column_name = 'video_id'", String.class)).isEqualTo("YES");
+        assertThat(count("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()"
+                + " AND ((table_name = 'letter' AND column_name IN ('song_title', 'song_artist'))"
+                + " OR (table_name = 'report' AND column_name = 'song_snapshot'))")).isEqualTo(3);
+        assertThat(count("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()"
+                + " AND table_name = 'letter' AND column_name = 'song_text'")).isZero();
+        // V5: 박스·편지의 낙관적 잠금 버전, 받기 멈춤·관리자 정지·알림 묶음 칸, event_log 보관 정리용 created_at 인덱스.
+        assertThat(count("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()"
+                + " AND ((table_name IN ('music_box', 'letter') AND column_name = 'version')"
+                + " OR (table_name = 'music_box' AND column_name IN ('paused_at', 'suspended_at', 'notify_last_at',"
+                + " 'notify_batch_id')))")).isEqualTo(6);
+        assertThat(jdbc.queryForList("SELECT column_name FROM information_schema.statistics WHERE table_schema = DATABASE()"
+                + " AND table_name = 'event_log' AND index_name = 'ix_event_created'", String.class))
+                .containsExactly("created_at");
+    }
+
+    @Test
+    void 멱등과_중복_방지는_유니크_키가_지킨다() {
+        List<String> unique = jdbc.queryForList("""
+                SELECT CONCAT(table_name, '(', GROUP_CONCAT(column_name ORDER BY seq_in_index), ')')
+                FROM information_schema.statistics
+                WHERE table_schema = DATABASE() AND non_unique = 0 AND index_name <> 'PRIMARY'
+                GROUP BY table_name, index_name""", String.class);
+
+        assertThat(unique).contains("letter(submit_key)", "letter(public_id)", "letter(box_id,seq_no)",
+                "music_box(slug)", "member(provider,provider_user_id)", "notification_outbox(dedupe_key)",
+                "sender_ban(sender_token_hash)");
+    }
+}

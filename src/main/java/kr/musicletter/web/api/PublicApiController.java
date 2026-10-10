@@ -1,0 +1,179 @@
+package kr.musicletter.web.api;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.time.Clock;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import kr.musicletter.app.box.PublicBoxService;
+import kr.musicletter.app.common.Exceptions.NotFoundException;
+import kr.musicletter.app.common.Times;
+import kr.musicletter.app.letter.SendLetterService;
+import kr.musicletter.app.letter.SendLetterService.SendCommand;
+import kr.musicletter.app.letter.SendLetterService.SendOutcome;
+import kr.musicletter.app.letter.SenderNotifyService;
+import kr.musicletter.app.music.YoutubeCatalog;
+import kr.musicletter.app.ops.EventRecorder;
+import kr.musicletter.app.report.ReportService;
+import kr.musicletter.config.MusicLetterProperties;
+import kr.musicletter.domain.EventType;
+import kr.musicletter.domain.IdGenerator;
+import kr.musicletter.domain.Letter;
+import kr.musicletter.domain.LetterSource;
+import kr.musicletter.domain.MusicBox;
+import kr.musicletter.domain.ReportReason;
+import kr.musicletter.infra.crypto.Hashing;
+import kr.musicletter.web.auth.MemberPrincipal;
+import kr.musicletter.web.support.ClientIp;
+import kr.musicletter.web.support.SenderIdentityService;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 로그인 없이 쓰는 공개 API: 박스(보내기 화면), 편지 보내기, 발신자 알림 신청, 공개된 노래 목록, 공개 편지,
+ * 공개 신고, 알림 신청 취소.
+ */
+@RestController
+public class PublicApiController {
+
+    static final String NOTIFY_DONE = "주인이 편지를 열면 한 번만 알려 드리고, 메일 주소는 바로 지워요.";
+    static final String REPORT_DONE = "24시간 안에 확인하고, 처리 결과를 적어 주신 이메일로 알려 드릴게요.";
+
+    private final PublicBoxService publicBoxes;
+    private final SendLetterService sendService;
+    private final SenderNotifyService senderNotify;
+    private final ReportService reports;
+    private final YoutubeCatalog catalog;
+    private final SenderIdentityService senders;
+    private final EventRecorder events;
+    private final Hashing hashing;
+    private final IdGenerator ids;
+    private final Clock clock;
+    private final MusicLetterProperties props;
+    private final LetterViews views;
+
+    public PublicApiController(PublicBoxService publicBoxes, SendLetterService sendService,
+                               SenderNotifyService senderNotify, ReportService reports, YoutubeCatalog catalog,
+                               SenderIdentityService senders, EventRecorder events, Hashing hashing, IdGenerator ids,
+                               Clock clock, MusicLetterProperties props, LetterViews views) {
+        this.publicBoxes = publicBoxes;
+        this.sendService = sendService;
+        this.senderNotify = senderNotify;
+        this.reports = reports;
+        this.catalog = catalog;
+        this.senders = senders;
+        this.events = events;
+        this.hashing = hashing;
+        this.ids = ids;
+        this.clock = clock;
+        this.props = props;
+        this.views = views;
+    }
+
+    /** 보내기 화면이 처음 부른다. 방문 지표를 남기고 발신자 쿠키를 발급한다. */
+    @GetMapping("/api/boxes/{slug}")
+    public Dtos.SendPage box(@PathVariable String slug, @AuthenticationPrincipal MemberPrincipal me,
+                             HttpServletRequest request, HttpServletResponse response) {
+        MusicBox box = publicBoxes.activeBox(slug);
+        SenderIdentityService.Sender sender = senders.resolveOrIssue(request, response);
+        boolean sealed = box.isSealed(clock.instant());
+        events.recordOncePerDay(EventType.BOX_VIEW, box.getId(), sender.tokenHash(), Map.of("sealed", sealed));
+        events.record(EventType.SEND_PAGE_VIEW, box.getId(), null, sender.tokenHash());
+        return new Dtos.SendPage(views.box(box, me), ids.uuid(), catalog.searchAvailable(),
+                YoutubeCatalog.UNAVAILABLE_MESSAGE, !sealed && box.getPublishedCount() > 0, box.isPaused(),
+                box.isPaused() ? SendLetterService.PAUSED_MESSAGE : null);
+    }
+
+    @PostMapping("/api/boxes/{slug}/letters")
+    public Dtos.Sent send(@PathVariable String slug, @RequestBody Dtos.SendRequest body, HttpServletRequest request,
+                          HttpServletResponse response) {
+        SenderIdentityService.Sender sender = senders.resolveOrIssue(request, response);
+        String ipHash = hashing.ip(ClientIp.resolve(request));
+        SendOutcome outcome = sendService.send(new SendCommand(slug, body.submitKey(), parseSource(body.source()),
+                body.songTitle(), body.songArtist(), body.videoId(), body.videoUrl(), body.message(),
+                Dtos.flag(body.showNickname()), body.nickname(), sender.tokenHash(), ipHash, request.getHeader("User-Agent")));
+        return new Dtos.Sent(slug, outcome.letterPublicId(), outcome.seq(), outcome.sealed(),
+                outcome.sealUntil() == null ? null : Times.full(outcome.sealUntil()), outcome.boxTitle(),
+                senderNotify.issueToken(outcome.letterPublicId()));
+    }
+
+    @PostMapping("/api/boxes/{slug}/letters/{publicId}/notify")
+    public Map<String, String> notify(@PathVariable String slug, @PathVariable String publicId,
+                                      @RequestBody Dtos.NotifyRequest body) {
+        publicBoxes.activeBox(slug);
+        senderNotify.subscribe(publicId, body.token(), body.email());
+        return Map.of("message", NOTIFY_DONE);
+    }
+
+    /** 주인이 공개한 노래 목록. */
+    @GetMapping("/api/boxes/{slug}/songs")
+    public Dtos.SongsPage songs(@PathVariable String slug, @RequestParam(defaultValue = "0") int page,
+                                @AuthenticationPrincipal MemberPrincipal me) {
+        PublicBoxService.PublicBoxView view = publicBoxes.view(slug, page);
+        return new Dtos.SongsPage(views.box(view.box(), me), views.tiles(view.published().getContent(), false, slug),
+                view.published().getNumber(), view.published().getTotalPages(), views.reasons());
+    }
+
+    @GetMapping("/api/boxes/{slug}/letters/{publicId}")
+    public Dtos.PublicLetter letter(@PathVariable String slug, @PathVariable String publicId,
+                                    @AuthenticationPrincipal MemberPrincipal me) {
+        MusicBox box = publicBoxes.activeBox(slug);
+        if (box.isSealed(clock.instant())) {
+            throw new NotFoundException("편지를 찾을 수 없어요.");
+        }
+        Letter letter = publicBoxes.publishedLetter(box, publicId);
+        return new Dtos.PublicLetter(views.box(box, me), views.tile(letter, false, slug),
+                props.absoluteUrl("/b/" + slug + "/l/" + publicId), views.reasons());
+    }
+
+    @GetMapping("/api/report/reasons")
+    public Map<String, Object> reasons() {
+        return Map.of("reasons", views.reasons());
+    }
+
+    /** 공개된 편지 신고(편지 주소 또는 공개 ID). */
+    @PostMapping("/api/report")
+    public Dtos.Notice report(@RequestBody Dtos.ReportRequest body, HttpServletRequest request) {
+        reports.reportByPublic(body.letterRef(), parseReason(body.reason()), body.detail(), body.email(),
+                hashing.ip(ClientIp.resolve(request)));
+        return new Dtos.Notice(REPORT_DONE);
+    }
+
+    @PostMapping("/api/n/unsubscribe/{token}")
+    public Map<String, String> unsubscribe(@PathVariable String token) {
+        boolean removed = senderNotify.unsubscribe(token);
+        Map<String, String> m = new LinkedHashMap<>();
+        m.put("title", removed ? "알림 신청을 취소했어요" : "이미 처리된 신청이에요");
+        m.put("message", removed ? "메일 주소를 지웠어요. 더 보내지 않아요." : "보낼 알림이 남아 있지 않아요.");
+        return m;
+    }
+
+    static ResponseEntity<Void> noContent() {
+        return ResponseEntity.noContent().build();
+    }
+
+    /** 노래 고르는 방법. 모르는 값은 직접 적기로 본다. */
+    static LetterSource parseSource(String raw) {
+        if ("SEARCH".equalsIgnoreCase(raw)) {
+            return LetterSource.SEARCH;
+        }
+        if ("URL".equalsIgnoreCase(raw)) {
+            return LetterSource.URL;
+        }
+        return LetterSource.TEXT;
+    }
+
+    static ReportReason parseReason(String reason) {
+        try {
+            return ReportReason.valueOf(reason);
+        } catch (RuntimeException e) {
+            return ReportReason.OTHER;
+        }
+    }
+}

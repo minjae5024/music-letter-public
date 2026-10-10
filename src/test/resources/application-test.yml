@@ -1,0 +1,40 @@
+# 통합 테스트 프로필. DB·Redis 주소는 Testcontainers(@ServiceConnection)가 채운다.
+# 메일은 GreenMail(127.0.0.1:3025), 유튜브·카카오는 가짜 구현, 예약 잡은 끄고 테스트가 직접 부른다.
+
+spring:
+  mail:
+    host: 127.0.0.1
+    port: 3025
+    username: ""
+    password: ""
+    properties:
+      "[mail.smtp.auth]": false
+      "[mail.smtp.starttls.enable]": false
+      "[mail.smtp.starttls.required]": false
+
+ml:
+  base-url: http://localhost:8083
+  contact-email: report@test.local
+  dev-login: false
+  jobs:
+    enabled: false
+  mail:
+    from: "Music Letter <noreply@test.local>"
+  kakao:
+    allow-fake: true
+  security:
+    crypto-key: test-only-musicletter-crypto-key-0000
+    hash-pepper: test-only-musicletter-hash-pepper-0000
+    sender-cookie-key: test-only-musicletter-sender-cookie-00
+    secure-cookies: false
+  admin:
+    provider-ids: kakao:test-admin
+  storage:
+    card-cache-dir: build/test-cards
+
+logging:
+  level:
+    root: WARN
+    kr.musicletter: INFO
+    ACCESS: INFO
+    org.testcontainers: INFO

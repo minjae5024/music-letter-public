@@ -1,0 +1,303 @@
+// 서버 JSON API 와 맞춘 타입. Java 쪽은 kr.musicletter.web.api.dto 에 같은 이름의 record 가 있다.
+
+export type Me = { memberId: number; admin: boolean } | null
+
+export type Session = {
+  me: Me
+  csrfToken: string
+  providers: { id: string; label: string }[]
+  site: {
+    baseUrl: string
+    contactEmail: string | null
+    donationUrl: string | null
+    gaId: string | null
+    devLogin: boolean
+    operatorName: string
+    termsVersion: string
+    privacyVersion: string
+  }
+  retention: { senderLogDays: number; deletedLetterDays: number; reportDays: number; eventDays: number }
+}
+
+export type Reason = { name: string; label: string }
+
+export type BoxPublic = {
+  slug: string
+  title: string
+  description: string | null
+  letterCount: number
+  publishedCount: number
+  sealed: boolean
+  sealUntilText: string | null
+  remaining: string | null
+  owner: boolean
+  ownerBoxId: number | null
+  shareUrl: string
+}
+
+export type SendPage = {
+  box: BoxPublic
+  submitKey: string
+  searchAvailable: boolean
+  unavailableMessage: string
+  showSongs: boolean
+  paused: boolean
+  pausedMessage: string | null
+}
+
+export type SendRequest = {
+  submitKey: string
+  source: 'TEXT' | 'SEARCH' | 'URL'
+  songTitle: string
+  songArtist: string
+  videoId: string
+  videoUrl: string
+  message: string
+  showNickname: boolean
+  nickname: string
+}
+
+export type Sent = {
+  slug: string
+  letterPublicId: string
+  seq: number
+  sealed: boolean
+  sealUntilText: string | null
+  boxTitle: string
+  notifyToken: string
+}
+
+export type Tile = {
+  id: number | null
+  publicId: string
+  title: string
+  artist: string | null
+  from: string
+  nicknamed: boolean
+  meta: string
+  thumb: string | null
+  tone: string
+  initial: string
+  play: string | null
+  note: string | null
+  yt: string
+  ytLabel: string
+  message: string | null
+  status: 'RECEIVED' | 'PUBLISHED' | 'HIDDEN' | 'ADMIN_BLOCKED'
+  unread: boolean
+  canBlock: boolean
+  pageUrl: string | null
+}
+
+export type SongsPage = { box: BoxPublic; tiles: Tile[]; page: number; totalPages: number; reasons: Reason[] }
+
+export type PublicLetter = { box: BoxPublic; tile: Tile; shareUrl: string; reasons: Reason[] }
+
+export type Notice = { notice: string }
+
+export type MyBoxes = {
+  member: { email: string | null; notifyChannelLabel: string; notifyIssue: string | null }
+  boxes: {
+    id: number
+    slug: string
+    title: string
+    letterCount: number
+    publishedCount: number
+    sealed: boolean
+    unread: number
+    sealUntilText: string | null
+  }[]
+  maxBoxes: number
+}
+
+export type Inbox = {
+  box: {
+    id: number
+    slug: string
+    title: string
+    description: string | null
+    letterCount: number
+    publishedCount: number
+    sealUntilText: string | null
+    sealInput: string | null
+    remaining: string | null
+    paused: boolean
+    suspended: boolean
+  }
+  sealed: boolean
+  tab: 'all' | 'published' | 'hidden'
+  tiles: Tile[]
+  page: number
+  totalPages: number
+  counts: { all: number; published: number; hidden: number; unread: number }
+  lastArrival: string | null
+  shareUrl: string
+  notifyIssue: string | null
+  reasons: Reason[]
+}
+
+export type NotificationSettings = {
+  channel: 'NONE' | 'EMAIL' | 'KAKAO'
+  email: string | null
+  emailVerified: boolean
+  kakaoAvailable: boolean
+  kakaoLinked: boolean
+  kakaoFake: boolean
+  notifyIssue: string | null
+}
+
+export type SignupPending = { providerLabel: string; loginEmail: string | null; loginEmailVerified: boolean }
+
+export type SearchItem = {
+  videoId: string
+  title: string
+  channel: string
+  thumbnailUrl: string
+  duration: string | null
+  embeddable: boolean | null
+}
+
+// ── 관리 ──
+
+export type AdminDashboard = {
+  today: string
+  todayCounts: Record<string, number>
+  yesterdayCounts: Record<string, number>
+  searchUsed: number
+  searchLimit: number
+  unitsUsed: number
+  unitsLimit: number
+  searchOff: boolean
+  mailUsed: number
+  mailLimit: number
+  outboxPending: number
+  outboxFailed: number
+  reportsOpen: number
+  members: number
+  activeBoxes: number
+  letters: number
+  kakaoFailing: number
+  cardBytes: string
+  bannedWordCount: number
+  bannedWordSource: string
+  signals: Signal[]
+  jobs: AdminJob[]
+  youtubeMode: string
+  kakaoMode: string
+  mailMode: string
+  tempBlocks: { publicId: string; until: string; expired: boolean }[]
+}
+
+export type Signal = { name: string; formula: string; display: string; threshold: string; pass: boolean }
+
+export type AdminJob = { code: string; label: string; lastSuccess: string | null; lastSuccessRel: string | null }
+
+export type AdminReport = {
+  id: number
+  createdAt: string
+  createdRel: string
+  reason: string
+  reporterType: string
+  contactEmail: string | null
+  letterPublicId: string
+  messageSnapshot: string | null
+  nicknameSnapshot: string | null
+  videoId: string | null
+  songSnapshot: string | null
+  detail: string | null
+  senderHash: string
+  senderCount: number
+  status: string
+  action: string | null
+  tempBlockUntil: string | null
+  adminNote: string | null
+}
+
+export type AdminReports = { open: boolean; reports: AdminReport[]; actions: Reason[] }
+
+export type AdminLetter = {
+  id: number
+  publicId: string
+  status: string
+  adminBlockUntil: string | null
+  box: { slug: string; title: string; suspended: boolean; active: boolean } | null
+  seqNo: number
+  hasVideo: boolean
+  videoId: string | null
+  videoTitle: string | null
+  channelTitle: string | null
+  songLine: string | null
+  youtubeUrl: string
+  message: string | null
+  nickname: string | null
+  createdAt: string
+  senderHash: string
+  senderLetters: number
+  senderReports: number
+  senderBanned: boolean
+  ipHash: string
+  userAgent: string | null
+  reports: { id: number; createdAt: string; reason: string; status: string; action: string | null; adminNote: string | null }[]
+  actions: AdminAction[]
+}
+
+export type AdminAction = { at: string; adminMemberId: number | null; action: string; letter: string | null; note: string | null }
+
+export type AdminBox = {
+  box: {
+    id: number
+    slug: string
+    title: string
+    description: string | null
+    status: string
+    suspended: boolean
+    paused: boolean
+    memberId: number | null
+    letterCount: number
+    publishedCount: number
+    sealUntil: string | null
+    createdAt: string
+  }
+  letters: {
+    id: number
+    publicId: string
+    seqNo: number
+    status: string
+    song: string | null
+    message: string | null
+    nickname: string | null
+    senderHash: string
+    createdAt: string
+  }[]
+  page: number
+  totalPages: number
+  actions: AdminAction[]
+}
+
+export type AdminBans = {
+  bans: { id: number; senderHash: string; letterPublicId: string | null; note: string | null; createdAt: string; expiresAt: string }[]
+}
+
+export type AdminOutbox = {
+  status: string
+  statuses: string[]
+  rows: {
+    id: number
+    createdAt: string
+    channel: string
+    type: string
+    memberId: number | null
+    attempts: number
+    nextAttemptAt: string | null
+    lastError: string | null
+    status: string
+  }[]
+}
+
+export type AdminMetrics = {
+  from: string
+  to: string
+  columns: string[]
+  rows: Record<string, string | number | null>[]
+  signals: Signal[]
+}

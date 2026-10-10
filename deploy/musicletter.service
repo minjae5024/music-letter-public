@@ -1,0 +1,30 @@
+[Unit]
+Description=Music Letter
+After=network-online.target mysql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+User=musicletter
+Group=musicletter
+EnvironmentFile=/etc/musicletter.env
+WorkingDirectory=/opt/musicletter
+# 힙 밖 상한(메타스페이스·다이렉트 버퍼)을 두고, 힙이 모자라면 반쯤 산 채 남지 않게 끝낸다(Restart 로 다시 뜬다).
+# 실측 절차는 README "JVM 메모리 확인".
+ExecStart=/usr/bin/java -Xmx512m -XX:MaxMetaspaceSize=256m -XX:MaxDirectMemorySize=64m -XX:+ExitOnOutOfMemoryError -XX:+UseG1GC -Duser.timezone=UTC -Dfile.encoding=UTF-8 -jar /opt/musicletter/musicletter.jar --spring.profiles.active=prod
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=5
+# 앱의 종료 단계(요청 20초 + 잡 15초, application.yml)보다 길게 둔다. 짧으면 SIGKILL 로 잡 락이 남는다.
+TimeoutStopSec=45
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/musicletter /var/log/musicletter
+# 힙 512MB + 힙 밖 약 370MB(로컬 실측: 카드 88장 렌더 뒤 NMT 기준, README "JVM 메모리 확인")라 768M 로는 SIGKILL 위험.
+MemoryMax=1G
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

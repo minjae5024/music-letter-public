@@ -1,0 +1,13 @@
+# 운영 프로필. 값은 /etc/musicletter.env 에서 온다(deploy/musicletter.env.example).
+# 필수 값이 비어 있거나 개발용 값이면 ProdConfigurationValidator가 기동을 멈춘다.
+
+ml:
+  dev-login: false
+  security:
+    secure-cookies: true
+  jobs:
+    enabled: true
+
+logging:
+  file:
+    path: /var/log/musicletter
