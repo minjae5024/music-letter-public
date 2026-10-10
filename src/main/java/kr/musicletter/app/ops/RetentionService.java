@@ -12,7 +12,6 @@ import kr.musicletter.domain.LetterStatus;
 import kr.musicletter.domain.OutboxEnums.OutboxStatus;
 import kr.musicletter.infra.card.CardCache;
 import kr.musicletter.infra.persistence.EmailVerificationRepository;
-import kr.musicletter.infra.persistence.LetterNotifySubscriptionRepository;
 import kr.musicletter.infra.persistence.LetterRepository;
 import kr.musicletter.infra.persistence.NotificationOutboxRepository;
 import kr.musicletter.infra.persistence.ReportRepository;
@@ -25,6 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 보관 기간 정리(매일 05:30 KST). 약관·처리방침의 보관 기간과 같은 값이다.
  * 정리마다 짧은 트랜잭션을 따로 쓰고, event_log 는 created_at 인덱스(V5)로 EVENT_BATCH 행씩 나눠 지운다
  * (한 번의 큰 DELETE 가 잠금을 오래 쥐어 이벤트 INSERT 와 보내기를 붙잡지 않게). 카드 파일 정리는 트랜잭션 밖이다.
+ * event_log 의 행위자 값(actor_hash)은 행보다 먼저, 90일 뒤에 같은 방식으로 비운다.
  */
 @Service
 public class RetentionService {
@@ -33,6 +33,9 @@ public class RetentionService {
     public static final Duration DELETED_LETTER = Duration.ofDays(90);
     public static final Duration REPORT = Duration.ofDays(365);
     public static final Duration SUBSCRIPTION = Duration.ofDays(90);
+    /** 봉인된 박스의 열림 알림 신청은 박스가 열린 뒤 이만큼 더 둔다(SUBSCRIPTION 보다 길어질 수 있다). */
+    public static final Duration SUBSCRIPTION_AFTER_UNSEAL = Duration.ofDays(7);
+    public static final Duration EVENT_ACTOR = Duration.ofDays(90);
     public static final Duration OUTBOX = Duration.ofDays(30);
     public static final Duration EVENT_LOG = Duration.ofDays(365);
     public static final Duration CARD = Duration.ofDays(30);
@@ -40,7 +43,6 @@ public class RetentionService {
 
     private final LetterRepository letters;
     private final ReportRepository reports;
-    private final LetterNotifySubscriptionRepository subscriptions;
     private final EmailVerificationRepository verifications;
     private final NotificationOutboxRepository outbox;
     private final SenderBanRepository bans;
@@ -50,12 +52,11 @@ public class RetentionService {
     private final Clock clock;
 
     public RetentionService(LetterRepository letters, ReportRepository reports,
-                            LetterNotifySubscriptionRepository subscriptions, EmailVerificationRepository verifications,
+                            EmailVerificationRepository verifications,
                             NotificationOutboxRepository outbox, SenderBanRepository bans, CardCache cards,
                             JdbcClient jdbc, TransactionTemplate tx, Clock clock) {
         this.letters = letters;
         this.reports = reports;
-        this.subscriptions = subscriptions;
         this.verifications = verifications;
         this.outbox = outbox;
         this.bans = bans;
@@ -71,14 +72,50 @@ public class RetentionService {
         r.put("sender_network_cleared", inTx(() -> letters.clearSenderNetworkInfo(now.minus(SENDER_LOG))));
         r.put("deleted_letters_purged", inTx(() -> letters.purgeDeleted(LetterStatus.DELETED, now.minus(DELETED_LETTER))));
         r.put("reports_purged", inTx(() -> reports.deleteCreatedBefore(now.minus(REPORT))));
-        r.put("subscriptions_purged", inTx(() -> subscriptions.deleteCreatedBefore(now.minus(SUBSCRIPTION))));
+        r.put("subscriptions_purged", inTx(() -> purgeSubscriptions(now)));
         r.put("verifications_purged", inTx(() -> verifications.deleteExpiredBefore(now.minus(Duration.ofDays(7)))));
         r.put("outbox_purged", inTx(() -> outbox.purge(List.of(OutboxStatus.SENT, OutboxStatus.FAILED,
                 OutboxStatus.CANCELLED, OutboxStatus.SKIPPED_DIGEST, OutboxStatus.DIGESTED), now.minus(OUTBOX))));
         r.put("sender_bans_purged", inTx(() -> bans.purgeExpired(now)));
+        r.put("event_actors_cleared", clearEventActors(now.minus(EVENT_ACTOR)));
         r.put("events_purged", purgeEvents(now.minus(EVENT_LOG)));
         r.put("cards_deleted", cards.cleanup(now, CARD));
         return r;
+    }
+
+    /**
+     * "열리면 알려 주기" 신청은 max(신청 + 90일, 박스가 열리는 날 + 7일)이 지나면 지운다.
+     * 1년 봉인 박스에 보낸 신청이 열리기도 전에 사라지지 않게 한다. 열리는 날은 일찍 열었으면 그 시각, 아니면
+     * 봉인 기한(연장했으면 연장한 기한)이다. 편지·박스가 없으면 90일 규칙만 쓴다.
+     */
+    int purgeSubscriptions(Instant now) {
+        return jdbc.sql("""
+                        DELETE s FROM letter_notify_subscription s
+                        LEFT JOIN letter l ON l.id = s.letter_id
+                        LEFT JOIN music_box b ON b.id = l.box_id
+                        WHERE s.created_at < :created
+                          AND (b.seal_until IS NULL
+                               OR COALESCE(LEAST(b.opened_at, b.seal_until), b.seal_until) < :unsealed)
+                        """)
+                .param("created", Timestamp.from(now.minus(SUBSCRIPTION)))
+                .param("unsealed", Timestamp.from(now.minus(SUBSCRIPTION_AFTER_UNSEAL)))
+                .update();
+    }
+
+    /** 90일 지난 이벤트의 actor_hash 를 EVENT_BATCH 행씩 비운다(2주 검증 신호는 그 안의 값만 쓴다). */
+    int clearEventActors(Instant cutoff) {
+        Timestamp at = Timestamp.from(cutoff);
+        int total = 0;
+        while (true) {
+            Integer n = tx.execute(s -> jdbc.sql("UPDATE event_log SET actor_hash = NULL "
+                            + "WHERE created_at < :cutoff AND actor_hash IS NOT NULL ORDER BY created_at LIMIT " + EVENT_BATCH)
+                    .param("cutoff", at).update());
+            int cleared = n == null ? 0 : n;
+            total += cleared;
+            if (cleared < EVENT_BATCH) {
+                return total;
+            }
+        }
     }
 
     /** created_at 인덱스 범위로 EVENT_BATCH 행씩 지운다. 한 묶음이 한 트랜잭션이다. */

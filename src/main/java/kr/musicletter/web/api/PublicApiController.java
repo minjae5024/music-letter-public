@@ -83,8 +83,12 @@ public class PublicApiController {
         MusicBox box = publicBoxes.activeBox(slug);
         SenderIdentityService.Sender sender = senders.resolveOrIssue(request, response);
         boolean sealed = box.isSealed(clock.instant());
-        events.recordOncePerDay(EventType.BOX_VIEW, box.getId(), sender.tokenHash(), Map.of("sealed", sealed));
-        events.record(EventType.SEND_PAGE_VIEW, box.getId(), null, sender.tokenHash());
+        // 주인이 자기 박스를 볼 때는 방문으로 세지 않는다. 박스(→ 주인)와 주인의 발신자 값이 한 행에 남으면
+        // 주인이 다른 박스에 익명으로 보낸 편지와 이어질 수 있고, 방문자 지표도 부풀린다.
+        if (me == null || !box.isOwnedBy(me.memberId())) {
+            events.recordOncePerDay(EventType.BOX_VIEW, box.getId(), sender.tokenHash(), Map.of("sealed", sealed));
+            events.record(EventType.SEND_PAGE_VIEW, box.getId(), null, sender.tokenHash());
+        }
         return new Dtos.SendPage(views.box(box, me), ids.uuid(), catalog.searchAvailable(),
                 YoutubeCatalog.UNAVAILABLE_MESSAGE, !sealed && box.getPublishedCount() > 0, box.isPaused(),
                 box.isPaused() ? SendLetterService.PAUSED_MESSAGE : null);

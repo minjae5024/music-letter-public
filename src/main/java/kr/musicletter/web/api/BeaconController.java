@@ -11,7 +11,6 @@ import kr.musicletter.infra.crypto.Hashing;
 import kr.musicletter.infra.persistence.MusicBoxRepository;
 import kr.musicletter.infra.redis.RateLimiter;
 import kr.musicletter.web.support.ClientIp;
-import kr.musicletter.web.support.SenderIdentityService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -20,6 +19,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 화면 이벤트 비콘(카드 저장, "나도 만들기" 클릭). navigator.sendBeacon 은 헤더를 못 붙여 CSRF 예외로 두고,
  * 허용 목록과 IP당 분당 30회로 막는다.
+ * 발신자 쿠키는 남기지 않는다. 카드 저장은 박스 주인의 받은 편지함에서도 보내므로, 박스(→ 주인)와 발신자 값이
+ * 한 행에 남으면 주인이 다른 박스에 익명으로 보낸 편지와 이어질 수 있다. 이 두 이벤트는 횟수만 센다.
  */
 @RestController
 public class BeaconController {
@@ -29,16 +30,14 @@ public class BeaconController {
     private final EventRecorder events;
     private final RateLimiter rateLimiter;
     private final Hashing hashing;
-    private final SenderIdentityService senders;
     private final MusicBoxRepository boxes;
     private final Clock clock;
 
-    public BeaconController(EventRecorder events, RateLimiter rateLimiter, Hashing hashing,
-                            SenderIdentityService senders, MusicBoxRepository boxes, Clock clock) {
+    public BeaconController(EventRecorder events, RateLimiter rateLimiter, Hashing hashing, MusicBoxRepository boxes,
+                            Clock clock) {
         this.events = events;
         this.rateLimiter = rateLimiter;
         this.hashing = hashing;
-        this.senders = senders;
         this.boxes = boxes;
         this.clock = clock;
     }
@@ -55,7 +54,6 @@ public class BeaconController {
             return ResponseEntity.status(429).build();
         }
         Long boxId = IdGenerator.isSlug(box) ? boxes.findBySlug(box).map(b -> b.getId()).orElse(null) : null;
-        String actor = senders.resolve(request).map(SenderIdentityService.Sender::tokenHash).orElse(null);
         Map<String, String> meta = new java.util.LinkedHashMap<>();
         if (kind != null && kind.matches("[a-z]{1,10}")) {
             meta.put("kind", kind);
@@ -63,7 +61,7 @@ public class BeaconController {
         if (format != null && format.matches("[a-z]{1,10}")) {
             meta.put("type", format);
         }
-        events.record(EventType.valueOf(type), boxId, null, actor, meta);
+        events.record(EventType.valueOf(type), boxId, null, null, meta);
         return ResponseEntity.noContent().build();
     }
 }

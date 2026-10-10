@@ -81,6 +81,7 @@ public class BoxService {
     /**
      * 박스 만들기. sealUntil 이 null 이면 바로 열리는 박스.
      * fromLetter: 이 브라우저가 최근 7일 안에 편지를 보낸 적이 있으면 true(발신자 → 박스 전환 지표).
+     * BOX_CREATED 에는 그 참·거짓만 남기고 발신자 해시는 남기지 않는다(회원과 익명 발신자를 잇지 않게).
      */
     @Transactional
     public MusicBox create(Long memberId, String rawTitle, String rawDescription, Instant sealUntil,
@@ -119,7 +120,7 @@ public class BoxService {
         }
         boolean fromLetter = senderTokenHash != null
                 && letters.existsBySenderTokenHashAndCreatedAtAfter(senderTokenHash, now.minus(Duration.ofDays(7)));
-        events.record(EventType.BOX_CREATED, box.getId(), memberId, senderTokenHash,
+        events.record(EventType.BOX_CREATED, box.getId(), memberId, null,
                 Map.of("from_letter", fromLetter, "sealed", sealUntil != null));
         metrics.boxCreated();
         return box;

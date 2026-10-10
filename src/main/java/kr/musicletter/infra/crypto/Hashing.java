@@ -27,6 +27,15 @@ public class Hashing {
         return peppered("sid:", rawToken);
     }
 
+    /**
+     * 지표(event_log)에만 쓰는 행위자 값. 발신자 토큰 해시를 용도 접두어("ev:")와 페퍼로 한 번 더 감싼다.
+     * 편지·차단·제재 표의 sender_token_hash 와 값이 달라 DB 만으로는 지표 행과 편지를 이을 수 없다.
+     * 날짜마다 키를 바꾸지 않는 것은 2주 검증 신호가 14일 범위의 고유 발신자·방문자를 세기 때문이다.
+     */
+    public String eventActor(String senderTokenHash) {
+        return senderTokenHash == null ? null : peppered("ev:", senderTokenHash);
+    }
+
     /** IP 해시. IPv6 는 /64 앞부분만 쓴다(집·휴대폰 한 대가 보통 /64 하나를 통째로 받아 주소를 바꿔 가며 쓴다). */
     public String ip(String ip) {
         return peppered("ip:", networkKey(ip));

@@ -33,9 +33,14 @@ public class AdminAccessFilter extends OncePerRequestFilter {
      */
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
+        return !targetsAdmin(request);
+    }
+
+    /** 원래 주소·디코딩한 경로·서블릿 경로 중 하나라도 관리 경로면 true. */
+    static boolean targetsAdmin(HttpServletRequest request) {
         String servletPath = request.getServletPath() + (request.getPathInfo() == null ? "" : request.getPathInfo());
-        return !(isAdminPath(request.getRequestURI()) || isAdminPath(DECODED.getPathWithinApplication(request))
-                || isAdminPath(servletPath));
+        return isAdminPath(request.getRequestURI()) || isAdminPath(DECODED.getPathWithinApplication(request))
+                || isAdminPath(servletPath);
     }
 
     static boolean isAdminPath(String path) {

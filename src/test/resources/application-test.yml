@@ -37,4 +37,5 @@ logging:
     root: WARN
     kr.musicletter: INFO
     ACCESS: INFO
+    ADMIN: INFO
     org.testcontainers: INFO

@@ -15,7 +15,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * 요청 ID(MDC reqId, X-Request-Id)와 한 줄 접속 로그.
- * 로그에는 IP 해시 앞 12자·발신자 해시 앞 12자·회원 ID만 남긴다(IP·쿠키·본문 원값 없음).
+ * 로그에는 IP 해시 앞 12자와, 회원 ID·발신자 해시 앞 12자 중 하나만 남긴다(IP·쿠키·본문 원값 없음).
+ * 한 줄에 둘을 함께 쓰면 그 회원이 익명으로 보낸 편지(sender_token_hash)와 이어지므로 쓰지 않는다:
+ * 보내는 쪽 주소(공개 박스·보내기·노래 찾기·신고·비콘)는 로그인했더라도 발신자 값만, 그 밖은 회원이면 회원 ID만 쓴다.
  */
 public class AccessLogFilter extends OncePerRequestFilter {
 
@@ -47,15 +49,30 @@ public class AccessLogFilter extends OncePerRequestFilter {
             if (!quiet(uri)) {
                 long ms = (System.nanoTime() - start) / 1_000_000;
                 String ipHash = hashing.ip(ClientIp.resolve(request)).substring(0, 12);
-                String actor = senders.resolve(request).map(s -> s.tokenHash().substring(0, 12)).orElse("-");
-                Object member = request.getAttribute(MemberActivityInterceptor.MEMBER_ATTR);
+                String who = who(request, uri);
                 String ua = request.getHeader("User-Agent");
                 ua = ua == null ? "-" : (ua.length() > 60 ? ua.substring(0, 60) : ua).replace(' ', '_');
-                access.info("{} {} {} {}ms ip={} actor={} member={} ua={} req={}", request.getMethod(), uri,
-                        response.getStatus(), ms, ipHash, actor, member == null ? "-" : member, ua, reqId);
+                access.info("{} {} {} {}ms ip={} {} ua={} req={}", request.getMethod(), uri,
+                        response.getStatus(), ms, ipHash, who, ua, reqId);
             }
             MDC.remove("reqId");
         }
+    }
+
+    /** "member=회원ID" 나 "actor=발신자 해시 앞 12자" 중 하나. 둘 다 없으면 "actor=-". */
+    String who(HttpServletRequest request, String uri) {
+        Object member = request.getAttribute(MemberActivityInterceptor.MEMBER_ATTR);
+        if (member != null && !senderSide(uri)) {
+            return "member=" + member;
+        }
+        return "actor=" + senders.resolve(request).map(s -> s.tokenHash().substring(0, 12)).orElse("-");
+    }
+
+    /** 익명 발신자로 쓰는 주소. 여기서는 로그인했더라도 회원 ID를 쓰지 않는다. */
+    static boolean senderSide(String uri) {
+        return uri.startsWith("/api/boxes/") || uri.startsWith("/b/") || uri.startsWith("/api/yt/")
+                || uri.equals("/api/events") || uri.startsWith("/api/report") || uri.equals("/report")
+                || uri.startsWith("/cards/") || uri.startsWith("/api/n/");
     }
 
     private static boolean quiet(String uri) {

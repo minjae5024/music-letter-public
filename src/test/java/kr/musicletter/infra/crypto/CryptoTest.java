@@ -84,6 +84,10 @@ class CryptoTest {
         assertThat(h.ip("1.2.3.4")).hasSize(64).isEqualTo(h.ip("1.2.3.4"));
         assertThat(h.ip("1.2.3.4")).isNotEqualTo(other.ip("1.2.3.4"));
         assertThat(h.ip("abc")).isNotEqualTo(h.senderToken("abc"));
+        // 지표용 행위자 값은 발신자 해시와 다르다(event_log 와 편지·차단 표가 이어지지 않게).
+        String sender = h.senderToken("abc");
+        assertThat(h.eventActor(sender)).hasSize(64).isEqualTo(h.eventActor(sender)).isNotEqualTo(sender);
+        assertThat(h.eventActor(null)).isNull();
         assertThat(h.ip(null)).hasSize(64);
         assertThat(Hashing.sha256Hex("abc"))
                 .isEqualTo("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");

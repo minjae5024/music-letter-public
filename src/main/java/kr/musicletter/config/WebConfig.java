@@ -6,6 +6,7 @@ import kr.musicletter.domain.IdGenerator;
 import kr.musicletter.infra.crypto.Hashing;
 import kr.musicletter.infra.redis.MemberSessions;
 import kr.musicletter.web.support.AdminAccessFilter;
+import kr.musicletter.web.support.AdminAuditFilter;
 import kr.musicletter.web.support.MemberActivityInterceptor;
 import kr.musicletter.web.support.AccessLogFilter;
 import kr.musicletter.web.support.SecurityHeadersFilter;
@@ -17,7 +18,8 @@ import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
- * 서블릿 필터 순서: 보안 헤더(-130) → 요청 ID·접속 로그(-120) → 관리 화면 접근 제한(-110) → Spring Security(-100).
+ * 서블릿 필터 순서: 보안 헤더(-130) → 요청 ID·접속 로그(-120) → 관리자 열람 기록(-115) → 관리 화면 접근 제한(-110)
+ * → Spring Security(-100).
  */
 @Configuration(proxyBeanMethods = false)
 public class WebConfig implements WebMvcConfigurer {
@@ -45,6 +47,14 @@ public class WebConfig implements WebMvcConfigurer {
         FilterRegistrationBean<AccessLogFilter> reg =
                 new FilterRegistrationBean<>(new AccessLogFilter(ids, hashing, senders, clock));
         reg.setOrder(-120);
+        return reg;
+    }
+
+    /** 관리자 열람 기록. 네트워크 제한(-110)보다 바깥이라 응답 코드까지 보고, 기록 여부는 관리자 권한으로 정한다. */
+    @Bean
+    FilterRegistrationBean<AdminAuditFilter> adminAuditFilter(Hashing hashing) {
+        FilterRegistrationBean<AdminAuditFilter> reg = new FilterRegistrationBean<>(new AdminAuditFilter(hashing));
+        reg.setOrder(-115);
         return reg;
     }
 

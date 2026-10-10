@@ -22,6 +22,8 @@ import org.springframework.web.servlet.HandlerInterceptor;
 public class MemberActivityInterceptor implements HandlerInterceptor {
 
     public static final String MEMBER_ATTR = "ml.memberId";
+    /** 관리자 권한이면 TRUE(AdminAuditFilter 가 관리자 열람 기록을 남길지 정한다). */
+    public static final String ADMIN_ATTR = "ml.admin";
     private static final String DAY_ATTR = "ml.lastSeenDay";
 
     private final AccountService accounts;
@@ -40,6 +42,7 @@ public class MemberActivityInterceptor implements HandlerInterceptor {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.getPrincipal() instanceof MemberPrincipal p) {
             request.setAttribute(MEMBER_ATTR, p.memberId());
+            request.setAttribute(ADMIN_ATTR, p.admin());
             HttpSession session = request.getSession(false);
             if (session != null) {
                 String today = Times.dayKey(Times.kstDate(clock.instant()));

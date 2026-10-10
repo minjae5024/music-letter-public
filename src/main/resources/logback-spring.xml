@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- 접속 로그에는 IP 원값·쿠키·메시지 본문을 쓰지 않는다. 운영은 90일 보관. -->
+<!-- 접속 로그에는 IP 원값·쿠키·메시지 본문을 쓰지 않는다. 운영은 90일 보관.
+     관리자 열람 기록(ADMIN, AdminAuditFilter)은 admin.log 에 따로 1년(365일) 보관한다. -->
 <configuration>
     <property name="PATTERN" value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{reqId:-}] %logger{36} - %msg%n"/>
 
@@ -34,8 +35,22 @@
                 <charset>UTF-8</charset>
             </encoder>
         </appender>
+        <appender name="ADMIN_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+            <file>${LOG_DIR}/admin.log</file>
+            <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+                <fileNamePattern>${LOG_DIR}/admin.%d{yyyy-MM-dd}.log.gz</fileNamePattern>
+                <maxHistory>365</maxHistory>
+            </rollingPolicy>
+            <encoder>
+                <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} [%X{reqId:-}] %msg%n</pattern>
+                <charset>UTF-8</charset>
+            </encoder>
+        </appender>
         <logger name="ACCESS" level="INFO" additivity="false">
             <appender-ref ref="ACCESS_FILE"/>
+        </logger>
+        <logger name="ADMIN" level="INFO" additivity="false">
+            <appender-ref ref="ADMIN_FILE"/>
         </logger>
         <root level="INFO">
             <appender-ref ref="APP_FILE"/>
@@ -45,6 +60,7 @@
 
     <springProfile name="test">
         <logger name="ACCESS" level="WARN"/>
+        <logger name="ADMIN" level="INFO"/>
         <logger name="org.testcontainers" level="WARN"/>
         <logger name="tc" level="WARN"/>
         <logger name="com.github.dockerjava" level="WARN"/>
