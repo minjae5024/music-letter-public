@@ -131,7 +131,8 @@ public record MusicLetterProperties(
             @DefaultValue("10") int senderCooldownSec,
             @DefaultValue("10") int ipSendPerMin,
             @DefaultValue("20") int ipSearchPerMin,
-            @DefaultValue("120") int globalSendPerMin) {
+            @DefaultValue("120") int globalSendPerMin,
+            @DefaultValue("10") int memberReportDaily) {
     }
 
     public record Jobs(@DefaultValue("true") boolean enabled) {

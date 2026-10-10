@@ -87,6 +87,8 @@ export type Tile = {
   unread: boolean
   canBlock: boolean
   pageUrl: string | null
+  /** 공개 신고로 공개가 자동 취소되어 운영자가 확인 중(주인만 true). 이동안 다시 공개할 수 없다. */
+  underReview: boolean
 }
 
 export type SongsPage = { box: BoxPublic; tiles: Tile[]; page: number; totalPages: number; reasons: Reason[] }
@@ -198,6 +200,8 @@ export type AdminReport = {
   createdRel: string
   reason: string
   reporterType: string
+  reporterMemberId: number | null
+  /** 2026-10-11 이전 비회원 공개 신고에만 있다. */
   contactEmail: string | null
   letterPublicId: string
   messageSnapshot: string | null
@@ -220,6 +224,8 @@ export type AdminLetter = {
   publicId: string
   status: string
   adminBlockUntil: string | null
+  /** 공개 신고로 공개가 자동 취소되어 결정을 기다리는 시각. */
+  reviewHoldAt: string | null
   box: { slug: string; title: string; suspended: boolean; active: boolean } | null
   seqNo: number
   hasVideo: boolean

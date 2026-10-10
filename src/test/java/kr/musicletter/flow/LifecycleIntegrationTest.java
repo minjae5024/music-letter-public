@@ -262,7 +262,8 @@ class LifecycleIntegrationTest extends IntegrationTest {
         MusicBox box = fixtures.box(owner, "박스");
         Letter letter = fixtures.letter(fixtures.send(box, "a", "dQw4w9WgXcQ", "공개된 편지").letterPublicId());
         inbox.publish(owner.getId(), letter.getId());
-        Report report = reports.reportByPublic(letter.getPublicId(), ReportReason.PRIVACY, null, "r@example.com", "ip1");
+        Report report = reports.reportByPublic(fixtures.member("reporter").getId(), letter.getPublicId(),
+                ReportReason.PRIVACY, null).report();
 
         reports.resolve(report.getId(), ReportAction.TEMP_BLOCK, null);
 
@@ -287,7 +288,8 @@ class LifecycleIntegrationTest extends IntegrationTest {
         inbox.publish(owner.getId(), letter.getId());
         cards.publicLetterCard(letter.getPublicId(), CardService.LetterFormat.OG);
         assertThat(cardFiles(letter.getPublicId())).isEqualTo(1);
-        Report report = reports.reportByPublic(letter.getPublicId(), ReportReason.HARASSMENT, null, "r@example.com", "ip1");
+        Report report = reports.reportByPublic(fixtures.member("reporter").getId(), letter.getPublicId(),
+                ReportReason.HARASSMENT, null).report();
         reports.resolve(report.getId(), ReportAction.TEMP_BLOCK, null);
         // 가리면 카드 파일도 바로 지운다.
         assertThat(cardFiles(letter.getPublicId())).isZero();
@@ -378,12 +380,13 @@ class LifecycleIntegrationTest extends IntegrationTest {
         MusicBox box = fixtures.box(owner, "박스");
         SendOutcome sent = fixtures.send(box, "a", "dQw4w9WgXcQ", "공개된 편지");
         String url = "https://example.com/b/" + box.getSlug() + "/l/" + sent.letterPublicId();
+        Long reporter = fixtures.memberWithEmail("reporter", "r@example.com").getId();
 
-        assertThatThrownBy(() -> reports.reportByPublic(url, ReportReason.SPAM, null, "r@example.com", "ip1"))
+        assertThatThrownBy(() -> reports.reportByPublic(reporter, url, ReportReason.SPAM, null))
                 .isInstanceOf(UserFacingException.class).hasMessageContaining("공개된 편지만");
 
         inbox.publish(owner.getId(), fixtures.letter(sent.letterPublicId()).getId());
-        Report report = reports.reportByPublic(url, ReportReason.SPAM, "광고 같아요", "r@example.com", "ip1");
+        Report report = reports.reportByPublic(reporter, url, ReportReason.SPAM, "광고 같아요").report();
         assertThat(fixtures.letter(sent.letterPublicId()).getStatus()).isEqualTo(LetterStatus.PUBLISHED);
 
         reports.resolve(report.getId(), ReportAction.HIDE, null);
@@ -394,7 +397,7 @@ class LifecycleIntegrationTest extends IntegrationTest {
             assertThat(m.getSubject()).isEqualTo("Music Letter 신고 처리 결과");
             assertThat(String.valueOf(m.getContent())).contains("숨김(무기한)");
         });
-        assertThatThrownBy(() -> reports.reportByPublic("아무 말", ReportReason.SPAM, null, "r@example.com", "ip2"))
+        assertThatThrownBy(() -> reports.reportByPublic(reporter, "아무 말", ReportReason.SPAM, null))
                 .isInstanceOf(UserFacingException.class);
     }
 

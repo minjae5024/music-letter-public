@@ -139,6 +139,8 @@ public class AdminApiController {
             o.put("createdRel", Times.relative(r.getCreatedAt(), now));
             o.put("reason", r.getReason().label());
             o.put("reporterType", r.getReporterType().name());
+            o.put("reporterMemberId", r.getReporterMemberId());
+            // V6 이전 비회원 공개 신고만 있다.
             o.put("contactEmail", r.getContactEmail());
             o.put("letterPublicId", r.getLetterPublicId());
             o.put("messageSnapshot", r.getMessageSnapshot());
@@ -187,6 +189,8 @@ public class AdminApiController {
         m.put("publicId", letter.getPublicId());
         m.put("status", letter.getStatus().name());
         m.put("adminBlockUntil", letter.getAdminBlockUntil() == null ? null : Times.full(letter.getAdminBlockUntil()));
+        // 공개 신고로 공개가 자동 취소되어 결정을 기다리는 편지(조치하거나 남은 신고를 모두 기각하면 풀린다).
+        m.put("reviewHoldAt", letter.getReviewHoldAt() == null ? null : Times.full(letter.getReviewHoldAt()));
         m.put("box", box == null ? null : Map.of("slug", box.getSlug(), "title", box.getTitle(),
                 "suspended", box.isSuspended(), "active", box.isActive()));
         m.put("seqNo", letter.getSeqNo());

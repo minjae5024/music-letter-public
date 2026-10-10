@@ -7,24 +7,22 @@ type Props = {
   open: boolean
   onClose: () => void
   reasons: Reason[]
-  /** 공개 화면이면 결과를 받을 이메일을 받는다. 수신함이면 보낸 사람 차단 선택지를 둔다. */
+  /** 공개 화면(로그인한 회원만 연다)이면 결과를 알림용 이메일로 알린다고 안내한다. 수신함이면 보낸 사람 차단 선택지를 둔다. */
   mode: 'public' | 'owner'
   canBlock?: boolean
   busy?: boolean
-  onSubmit: (v: { reason: string; detail: string; email: string; alsoBlock: boolean }) => void
+  onSubmit: (v: { reason: string; detail: string; alsoBlock: boolean }) => void
   onBlockOnly?: () => void
 }
 
 export default function ReportModal({ open, onClose, reasons, mode, canBlock, busy, onSubmit, onBlockOnly }: Props) {
   const [reason, setReason] = useState(reasons[0]?.name ?? 'OTHER')
   const [detail, setDetail] = useState('')
-  const [email, setEmail] = useState('')
   const [alsoBlock, setAlsoBlock] = useState(false)
   useEffect(() => {
     if (open) {
       setReason(reasons[0]?.name ?? 'OTHER')
       setDetail('')
-      setEmail('')
       setAlsoBlock(false)
     }
   }, [open, reasons])
@@ -35,7 +33,7 @@ export default function ReportModal({ open, onClose, reasons, mode, canBlock, bu
         className="stack"
         onSubmit={(e) => {
           e.preventDefault()
-          onSubmit({ reason, detail, email, alsoBlock })
+          onSubmit({ reason, detail, alsoBlock })
         }}
       >
         <div>
@@ -43,7 +41,11 @@ export default function ReportModal({ open, onClose, reasons, mode, canBlock, bu
             <Flag size={20} />
           </span>
           <h2>신고하기</h2>
-          <p className="lead">{mode === 'public' ? '24시간 안에 확인하고 결과를 이메일로 알려 드려요.' : '신고한 편지는 바로 숨겨지고, 24시간 안에 확인해요.'}</p>
+          <p className="lead">
+            {mode === 'public'
+              ? '24시간 안에 확인해요. 개인정보·성적인 내용이거나 여러 명이 신고한 편지는 확인할 때까지 공개 목록에서 내려요.'
+              : '신고한 편지는 바로 숨겨지고, 24시간 안에 확인해요.'}
+          </p>
         </div>
         <label className="field">
           <span className="label">사유</span>
@@ -61,12 +63,7 @@ export default function ReportModal({ open, onClose, reasons, mode, canBlock, bu
           </span>
           <textarea className="textarea" maxLength={500} rows={3} value={detail} onChange={(e) => setDetail(e.target.value)} />
         </label>
-        {mode === 'public' && (
-          <label className="field">
-            <span className="label">결과를 받을 이메일</span>
-            <input className="input" type="email" required autoComplete="email" placeholder="me@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-          </label>
-        )}
+        {mode === 'public' && <p className="small muted">처리 결과는 알림용 이메일을 인증해 두셨다면 그 주소로 알려 드려요.</p>}
         {mode === 'owner' && canBlock && (
           <label className="check">
             <input type="checkbox" checked={alsoBlock} onChange={(e) => setAlsoBlock(e.target.checked)} />

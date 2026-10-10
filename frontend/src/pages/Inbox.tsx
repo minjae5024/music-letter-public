@@ -307,10 +307,16 @@ export default function Inbox() {
                 <ExternalLink size={14} />
                 {open.ytLabel}
               </a>
-              {open.status === 'RECEIVED' && (
+              {open.status === 'RECEIVED' && !open.underReview && (
                 <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => act(`/api/me/letters/${open.id}/publish`)}>
                   <Eye size={14} />
                   공개
+                </button>
+              )}
+              {open.underReview && (
+                <button type="button" className="btn btn-sm btn-ghost" disabled title="신고가 들어와 공개를 멈췄어요. 운영자가 확인을 마치면 다시 공개할 수 있어요.">
+                  <Eye size={14} />
+                  검토 중
                 </button>
               )}
               {open.status === 'PUBLISHED' && (

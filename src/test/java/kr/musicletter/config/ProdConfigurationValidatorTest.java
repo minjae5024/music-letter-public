@@ -24,7 +24,7 @@ class ProdConfigurationValidatorTest {
                 new MusicLetterProperties.Discord(webhook),
                 new MusicLetterProperties.Analytics(null),
                 new MusicLetterProperties.Storage(null, "/var/lib/musicletter/cards", 2147483648L),
-                new MusicLetterProperties.RateLimit(5, 20, 300, 10, 10, 20, 120),
+                new MusicLetterProperties.RateLimit(5, 20, 300, 10, 10, 20, 120, 10),
                 new MusicLetterProperties.Jobs(true));
     }
 

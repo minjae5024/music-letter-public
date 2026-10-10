@@ -8,6 +8,8 @@ import { TileGrid } from '../components/Tiles'
 import LetterModal from '../components/LetterModal'
 import ReportModal from '../components/ReportModal'
 import { useToast } from '../components/Toast'
+import { useSession } from '../components/Session'
+import { letterPath, loginHref } from '../loginNext'
 import ErrorPage from './ErrorPage'
 
 export default function Songs() {
@@ -16,18 +18,20 @@ export default function Songs() {
   const page = Number(params.get('page') || 0)
   const navigate = useNavigate()
   const { toast } = useToast()
+  const { session } = useSession()
   const [data, setData] = useState<SongsPage | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
   const [open, setOpen] = useState<Tile | null>(null)
   const [reporting, setReporting] = useState<Tile | null>(null)
   const [busy, setBusy] = useState(false)
+  const [reload, setReload] = useState(0)
 
   useEffect(() => {
-    setData(null)
+    if (reload === 0) setData(null)
     api<SongsPage>(`/api/boxes/${slug}/songs?page=${page}`)
       .then(setData)
       .catch((e) => setError(e instanceof ApiError ? e : new ApiError(500, 'ERROR', '')))
-  }, [slug, page])
+  }, [slug, page, reload])
 
   if (error) return <ErrorPage status={error.status} message={error.message} />
   if (!data) return <div className="wrap"><Spinner /></div>
@@ -39,14 +43,22 @@ export default function Songs() {
     if (r === 'failed') toast(COPY_FAILED, 'err')
   }
 
-  async function report(v: { reason: string; detail: string; email: string }) {
+  function openReport(tile: Tile) {
+    // 공개 신고는 로그인한 회원만 한다. 로그인하면 그 편지 화면으로 돌아와 신고 창을 연다.
+    if (!session?.me) navigate(loginHref(letterPath(slug, tile.publicId, true)))
+    else setReporting(tile)
+  }
+
+  async function report(v: { reason: string; detail: string }) {
     if (!reporting) return
     setBusy(true)
     try {
-      const r = await api<{ notice: string }>('/api/report', { method: 'POST', body: { letterRef: reporting.publicId, ...v } })
+      const r = await api<{ notice: string }>('/api/report', { method: 'POST', body: { letterRef: reporting.publicId, reason: v.reason, detail: v.detail } })
       toast(r.notice)
       setReporting(null)
       setOpen(null)
+      // 공개가 자동으로 멈췄으면 목록에서 빠진다.
+      setReload((n) => n + 1)
     } catch (e) {
       toast(e instanceof ApiError ? e.message : '신고하지 못했어요.', 'err')
     } finally {
@@ -131,7 +143,7 @@ export default function Songs() {
                 <ExternalLink size={14} />
                 {open.ytLabel}
               </a>
-              <button type="button" className="btn btn-sm btn-ghost" style={{ marginLeft: 'auto' }} onClick={() => setReporting(open)}>
+              <button type="button" className="btn btn-sm btn-ghost" style={{ marginLeft: 'auto' }} onClick={() => openReport(open)}>
                 <Flag size={14} />
                 신고
               </button>

@@ -76,6 +76,12 @@ export default function Reports() {
                   <td>{r.reason}</td>
                   <td>
                     {r.reporterType === 'MEMBER' ? '수신자' : '공개'}
+                    {r.reporterType === 'PUBLIC' && r.reporterMemberId && (
+                      <>
+                        <br />
+                        <span className="tiny muted">회원 #{r.reporterMemberId}</span>
+                      </>
+                    )}
                     {r.contactEmail && (
                       <>
                         <br />

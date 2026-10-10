@@ -162,16 +162,26 @@ public class NotificationService {
                 "LETTER", letter.getId(), Json.write(p), now));
     }
 
-    public void reportResult(Report report, Instant now) {
-        if (report.getContactEmail() == null || report.getContactEmail().isBlank()) {
-            return;
+    /**
+     * 공개 신고 처리 결과. 신고한 회원에게 인증된 이메일이 있으면 그 주소로 보낸다(주소는 발송할 때 회원 정보에서 읽는다).
+     * 이메일이 없으면 보내지 않는다. V6 이전에 비회원이 적은 연락 이메일(contact_email)이 있는 신고는 그 주소로 보낸다.
+     */
+    public void reportResult(Report report, Member reporter, Instant now) {
+        String legacyEmail = report.getContactEmail() == null || report.getContactEmail().isBlank() ? null
+                : report.getContactEmail();
+        Long memberId = null;
+        if (legacyEmail == null) {
+            if (reporter == null || !reporter.hasVerifiedEmail() || !reporter.getId().equals(report.getReporterMemberId())) {
+                return;
+            }
+            memberId = reporter.getId();
         }
         Map<String, Object> p = new LinkedHashMap<>();
         p.put("action", report.getAction() == null ? "NONE" : report.getAction().name());
         p.put("actionLabel", report.getAction() == null ? "" : report.getAction().label());
         p.put("reportedAt", Times.shortDateTime(report.getCreatedAt()));
-        save(NotificationOutbox.create(OutboxChannel.EMAIL, OutboxType.REPORT_RESULT, null,
-                report.getContactEmail(), "REPORT", report.getId(), Json.write(p), now));
+        save(NotificationOutbox.create(OutboxChannel.EMAIL, OutboxType.REPORT_RESULT, memberId, legacyEmail,
+                "REPORT", report.getId(), Json.write(p), now));
     }
 
     /**

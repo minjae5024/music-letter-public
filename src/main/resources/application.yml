@@ -157,5 +157,7 @@ ml:
     ip-send-per-min: ${ML_RL_IP_SEND_PER_MIN:10}
     ip-search-per-min: ${ML_RL_IP_SEARCH_PER_MIN:20}
     global-send-per-min: ${ML_RL_GLOBAL_SEND_PER_MIN:120}
+    # 회원 한 명이 하루(KST)에 할 수 있는 공개 신고 수
+    member-report-daily: ${ML_RL_MEMBER_REPORT_DAILY:10}
   jobs:
     enabled: true

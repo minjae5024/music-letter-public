@@ -106,6 +106,8 @@ public class Letter {
     private Instant publishedAt;
     private Instant hiddenAt;
     private Instant adminBlockUntil;
+    /** 공개 신고로 공개가 자동 취소된 시각('검토 중'). 값이 있는 동안 주인은 다시 공개할 수 없다. */
+    private Instant reviewHoldAt;
     private Instant deletedAt;
 
     @Column(nullable = false)
@@ -168,6 +170,9 @@ public class Letter {
     }
 
     public void publish(Instant now) {
+        if (reviewHoldAt != null) {
+            throw new InvalidTransitionException("신고가 들어와 운영자가 확인하고 있어요. 확인이 끝날 때까지 공개할 수 없어요.");
+        }
         transition(LetterStatus.PUBLISHED);
         publishedAt = now;
     }
@@ -178,6 +183,27 @@ public class Letter {
         }
         transition(LetterStatus.RECEIVED);
         publishedAt = null;
+    }
+
+    /**
+     * 공개 신고로 공개를 자동으로 멈춘다. 받은 상태로 돌리고 '검토 중'으로 표시해, 운영자가 정할 때까지 주인이 다시 공개하지 못한다.
+     */
+    public void holdForReview(Instant now) {
+        if (status != LetterStatus.PUBLISHED) {
+            throw new InvalidTransitionException("공개된 편지가 아니에요.");
+        }
+        transition(LetterStatus.RECEIVED);
+        publishedAt = null;
+        reviewHoldAt = now;
+    }
+
+    /** 운영자가 신고를 모두 기각했다. 주인이 다시 공개할 수 있다. */
+    public void releaseReviewHold() {
+        reviewHoldAt = null;
+    }
+
+    public boolean isUnderReview() {
+        return reviewHoldAt != null;
     }
 
     /** 주인·신고로 숨긴다. 관리자가 조치한 편지는 숨길 수 없다(조치를 푸는 것은 adminRestore 만). */
@@ -203,6 +229,8 @@ public class Letter {
         transition(LetterStatus.ADMIN_BLOCKED);
         adminBlockUntil = until;
         publishedAt = null;
+        // 운영자가 결정했으므로 '검토 중'은 끝난다. 나중에 조치를 풀면 공개는 주인이 다시 정한다.
+        reviewHoldAt = null;
     }
 
     /**
@@ -229,6 +257,7 @@ public class Letter {
         thumbnailUrl = null;
         thumbnailLargeUrl = null;
         publishedAt = null;
+        reviewHoldAt = null;
         deletedAt = now;
     }
 
@@ -419,6 +448,10 @@ public class Letter {
 
     public Instant getAdminBlockUntil() {
         return adminBlockUntil;
+    }
+
+    public Instant getReviewHoldAt() {
+        return reviewHoldAt;
     }
 
     public Instant getDeletedAt() {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ExternalLink, Flag, Share2 } from 'lucide-react'
 import { api, ApiError, COPY_FAILED, shareOrCopy } from '../api'
 import type { PublicLetter } from '../types'
@@ -9,11 +9,16 @@ import { Player } from '../components/LetterModal'
 import ReportModal from '../components/ReportModal'
 import { Stamp } from '../components/Artwork'
 import { useToast } from '../components/Toast'
+import { useSession } from '../components/Session'
+import { letterPath, loginHref } from '../loginNext'
 import ErrorPage from './ErrorPage'
 
 export default function Letter() {
   const { slug = '', publicId = '' } = useParams()
   const { toast } = useToast()
+  const { session, loading } = useSession()
+  const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
   const [data, setData] = useState<PublicLetter | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
   const [reporting, setReporting] = useState(false)
@@ -25,14 +30,28 @@ export default function Letter() {
       .catch((e) => setError(e instanceof ApiError ? e : new ApiError(500, 'ERROR', '')))
   }, [slug, publicId])
 
+  // 신고하려다 로그인하고 돌아왔으면(?report=1) 신고 창을 연다. 주소에서는 지워 새로고침해도 다시 열리지 않게 한다.
+  const wantsReport = params.get('report') === '1'
+  useEffect(() => {
+    if (!wantsReport || loading || !data) return
+    if (session?.me) setReporting(true)
+    setParams({}, { replace: true })
+  }, [wantsReport, loading, data, session, setParams])
+
+  function openReport() {
+    // 공개 신고는 로그인한 회원만 한다. 로그인하면 이 편지로 돌아와 신고 창을 연다.
+    if (!session?.me) navigate(loginHref(letterPath(slug, publicId, true)))
+    else setReporting(true)
+  }
+
   if (error) return <ErrorPage status={error.status} message={error.message} />
   if (!data) return <div className="wrap"><Spinner /></div>
   const { tile, box } = data
 
-  async function report(v: { reason: string; detail: string; email: string }) {
+  async function report(v: { reason: string; detail: string }) {
     setBusy(true)
     try {
-      const r = await api<{ notice: string }>('/api/report', { method: 'POST', body: { letterRef: publicId, ...v } })
+      const r = await api<{ notice: string }>('/api/report', { method: 'POST', body: { letterRef: publicId, reason: v.reason, detail: v.detail } })
       toast(r.notice)
       setReporting(false)
     } catch (e) {
@@ -87,7 +106,7 @@ export default function Letter() {
             <ExternalLink size={14} />
             {tile.ytLabel}
           </a>
-          <button type="button" className="btn btn-sm btn-ghost" style={{ marginLeft: 'auto' }} onClick={() => setReporting(true)}>
+          <button type="button" className="btn btn-sm btn-ghost" style={{ marginLeft: 'auto' }} onClick={openReport}>
             <Flag size={14} />
             신고
           </button>

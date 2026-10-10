@@ -6,6 +6,7 @@ import kr.musicletter.web.auth.NoopAuthorizedClientRepository;
 import kr.musicletter.web.auth.OAuthLoginSuccessHandler;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.http.HttpStatus;
@@ -24,7 +25,8 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 
 /**
  * 인증: 네이버·카카오·Google OAuth(키가 있는 것만) + 로컬 개발용 로그인.
- * /me/**·/api/me/** 는 회원, /admin/**·/api/admin/** 는 관리자(+ AdminAccessFilter의 네트워크 제한). 나머지는 공개.
+ * /me/**·/api/me/**·공개 신고(POST /api/report)는 회원, /admin/**·/api/admin/** 는 관리자(+ AdminAccessFilter의 네트워크 제한).
+ * 나머지는 공개.
  * 화면 주소는 로그인 화면으로 보내고, /api/** 는 401 로 답한다(React 화면이 로그인으로 보낸다).
  */
 @Configuration(proxyBeanMethods = false)
@@ -64,6 +66,7 @@ public class SecurityConfig {
         http.authorizeHttpRequests(a -> a
                 .requestMatchers("/admin", "/admin/**", "/api/admin/**").hasRole("ADMIN")
                 .requestMatchers("/me", "/me/**", "/api/me/**").hasRole("MEMBER")
+                .requestMatchers(HttpMethod.POST, "/api/report").hasRole("MEMBER")
                 .anyRequest().permitAll());
         http.csrf(c -> c.csrfTokenRepository(csrfTokenRepository).ignoringRequestMatchers("/api/events"));
         LoginUrlAuthenticationEntryPoint loginPage = new LoginUrlAuthenticationEntryPoint("/login");

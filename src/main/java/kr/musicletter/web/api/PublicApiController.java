@@ -37,13 +37,14 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 로그인 없이 쓰는 공개 API: 박스(보내기 화면), 편지 보내기, 발신자 알림 신청, 공개된 노래 목록, 공개 편지,
- * 공개 신고, 알림 신청 취소.
+ * 알림 신청 취소. 공개 신고(POST /api/report)만 로그인한 회원이 쓴다(SecurityConfig, 비회원은 401).
  */
 @RestController
 public class PublicApiController {
 
     static final String NOTIFY_DONE = "주인이 편지를 열면 한 번만 알려 드리고, 메일 주소는 바로 지워요.";
-    static final String REPORT_DONE = "24시간 안에 확인하고, 처리 결과를 적어 주신 이메일로 알려 드릴게요.";
+    static final String REPORT_DONE = "24시간 안에 확인할게요. 알림용 이메일을 인증해 두셨다면 처리 결과를 그 주소로 알려 드려요.";
+    static final String REPORT_HELD = "24시간 안에 확인할게요. 확인이 끝날 때까지 이 편지는 공개 목록에서 내려 두었어요.";
 
     private final PublicBoxService publicBoxes;
     private final SendLetterService sendService;
@@ -141,12 +142,12 @@ public class PublicApiController {
         return Map.of("reasons", views.reasons());
     }
 
-    /** 공개된 편지 신고(편지 주소 또는 공개 ID). */
+    /** 공개된 편지 신고(편지 주소 또는 공개 ID). 로그인한 회원만(SecurityConfig). */
     @PostMapping("/api/report")
-    public Dtos.Notice report(@RequestBody Dtos.ReportRequest body, HttpServletRequest request) {
-        reports.reportByPublic(body.letterRef(), parseReason(body.reason()), body.detail(), body.email(),
-                hashing.ip(ClientIp.resolve(request)));
-        return new Dtos.Notice(REPORT_DONE);
+    public Dtos.Notice report(@RequestBody Dtos.ReportRequest body, @AuthenticationPrincipal MemberPrincipal me) {
+        ReportService.PublicReport result = reports.reportByPublic(me.memberId(), body.letterRef(),
+                parseReason(body.reason()), body.detail());
+        return new Dtos.Notice(result.held() ? REPORT_HELD : REPORT_DONE);
     }
 
     @PostMapping("/api/n/unsubscribe/{token}")

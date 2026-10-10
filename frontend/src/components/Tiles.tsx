@@ -48,6 +48,7 @@ export function TileCard({ tile, owner, onOpen }: { tile: Tile; owner?: boolean;
       <TileArt tile={tile}>
         {owner && tile.unread && <span className="dot" role="img" aria-label="새 편지" />}
         {owner && tile.status === 'PUBLISHED' && <span className="mark">공개</span>}
+        {owner && tile.underReview && <span className="mark">검토 중</span>}
         <Stamp />
       </TileArt>
       <span className="tile-title">{tile.title}</span>

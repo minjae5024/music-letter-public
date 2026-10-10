@@ -369,9 +369,10 @@ class WebIntegrationTest extends IntegrationTest {
                         .with(authentication(fixtures.auth(fixtures.member("box-stranger")))))
                 .andExpect(status().isNotFound());
 
-        // 공개된 편지는 누구나 신고할 수 있다(결과를 받을 이메일 필요).
-        mvc.perform(post("/api/report").with(browserCsrf()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"letterRef\":\"" + sent.letterPublicId() + "\",\"reason\":\"SPAM\",\"detail\":\"\",\"email\":\"r@example.com\"}"))
+        // 공개된 편지는 로그인한 회원이 신고한다(연락 이메일은 받지 않는다).
+        mvc.perform(post("/api/report").with(browserCsrf()).with(authentication(fixtures.auth(fixtures.member("reporter"))))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"letterRef\":\"" + sent.letterPublicId() + "\",\"reason\":\"SPAM\",\"detail\":\"\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.notice").value(containsString("24시간 안에")));
         assertThat(count("SELECT COUNT(*) FROM report")).isEqualTo(1);
@@ -538,9 +539,9 @@ class WebIntegrationTest extends IntegrationTest {
         Long letterId = fixtures.letter(sent.letterPublicId()).getId();
         mvc.perform(post("/api/me/letters/" + letterId + "/publish").with(browserCsrf())
                 .with(authentication(fixtures.auth(owner)))).andExpect(status().isOk());
-        mvc.perform(post("/api/report").with(browserCsrf()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"letterRef\":\"" + sent.letterPublicId() + "\",\"reason\":\"PRIVACY\",\"detail\":\"\","
-                                + "\"email\":\"r@example.com\"}"))
+        mvc.perform(post("/api/report").with(browserCsrf()).with(authentication(fixtures.auth(fixtures.member("reporter"))))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"letterRef\":\"" + sent.letterPublicId() + "\",\"reason\":\"PRIVACY\",\"detail\":\"\"}"))
                 .andExpect(status().isOk());
         Long reportId = jdbc.queryForObject("SELECT id FROM report", Long.class);
         mvc.perform(post("/api/admin/reports/" + reportId + "/action").with(browserCsrf())

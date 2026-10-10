@@ -15,6 +15,16 @@ export function safeNext(value: string | null | undefined): string | null {
   }
 }
 
+/** 로그인 화면 주소. 로그인하면 next 로 돌아온다(공개 편지 신고는 회원만 하므로 신고 버튼이 쓴다). */
+export function loginHref(next: string): string {
+  return `/login?next=${encodeURIComponent(next)}`
+}
+
+/** 공개 편지 화면 주소. report 면 로그인하고 돌아왔을 때 신고 창을 연다. */
+export function letterPath(slug: string, publicId: string, report = false): string {
+  return `/b/${slug}/l/${publicId}${report ? '?report=1' : ''}`
+}
+
 export function rememberNext(next: string | null) {
   try {
     if (next) sessionStorage.setItem(KEY, JSON.stringify({ next, at: Date.now() }))

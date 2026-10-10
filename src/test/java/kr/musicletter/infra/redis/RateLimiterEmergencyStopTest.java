@@ -46,7 +46,7 @@ class RateLimiterEmergencyStopTest {
     }
 
     private static RateLimiter limiter(int globalPerMinute) {
-        return new RateLimiter(new MemoryCounters(), new RateLimit(5, 20, 300, 10, 10, 20, globalPerMinute), null);
+        return new RateLimiter(new MemoryCounters(), new RateLimit(5, 20, 300, 10, 10, 20, globalPerMinute, 10), null);
     }
 
     @Test
