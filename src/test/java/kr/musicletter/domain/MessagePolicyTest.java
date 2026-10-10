@@ -2,7 +2,12 @@ package kr.musicletter.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -11,6 +16,19 @@ class MessagePolicyTest {
 
     private final MessagePolicy policy = new MessagePolicy(
             () -> Set.of(MessagePolicy.compact("나쁜말"), MessagePolicy.compact("금지 단어")));
+    /** 실제 기본 금칙어(banned-words-default.txt)로 검사한다. */
+    private static final Set<String> DEFAULT_WORDS = loadDefaultWords();
+    private final MessagePolicy defaults = new MessagePolicy(() -> DEFAULT_WORDS);
+
+    private static Set<String> loadDefaultWords() {
+        try (InputStream in = MessagePolicyTest.class.getClassLoader().getResourceAsStream("banned-words-default.txt")) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8).lines().map(String::strip)
+                    .filter(l -> !l.isEmpty() && !l.startsWith("#")).map(MessagePolicy::compact)
+                    .collect(Collectors.toUnmodifiableSet());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 
     @Test
     void 평범한_메시지와_별명은_통과하고_정규화된다() {
@@ -228,5 +246,51 @@ class MessagePolicyTest {
     @Test
     void compact_는_글자만_소문자로_남긴다() {
         assertThat(MessagePolicy.compact("A b-C 1가!")).isEqualTo("abc가");
+    }
+
+    @Test
+    void compact_는_전각_반각_원문자를_접고_자모는_호환_자모로_남긴다() {
+        assertThat(MessagePolicy.compact("ｆｕｃｋ Ｓｈｉｔ")).isEqualTo("fuckshit");
+        // 반각 자모(ﾵﾲ)·원문자(㉠)는 NFKC 가 조합형 자모로 바꾸므로 호환 자모로 되돌린다.
+        assertThat(MessagePolicy.compact("ﾵﾲ")).isEqualTo("ㅅㅂ");
+        assertThat(MessagePolicy.compact("㉠")).isEqualTo("ㄱ");
+        // 글 전체에 NFKC 를 걸면 "ㅅㅂㅠㅠ"가 "ᄉ뷰ᅲ"로 합쳐진다. 한 글자씩 접어 그대로 둔다.
+        assertThat(MessagePolicy.compact("ㅅㅂㅠㅠ")).isEqualTo("ㅅㅂㅠㅠ");
+        assertThat(MessagePolicy.compact("6시 발매")).isEqualTo("시발매");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"오늘 6시 발매된 신곡 들어봐", "6시 발송 예정이래", "내일 3시 발표 잘해", "역시 발라드는 겨울이지",
+            "다시 발걸음을 옮길 때 들어", "여기가 우리 시발점이야", "막차 0시 발차라 뛰었어", "민지 씨 발레 공연 멋졌어요",
+            "아저씨 빨리 와요", "수진씨 팔로우했어요", "고등학교 동창 녀석들이랑 들었어", "학창 녀석들 보고 싶다",
+            "죽어라 연습해서 붙자", "죽어라 노력한 너에게", "중2병 신곡 나왔어", "꽃병 신기해서 찍었어",
+            "push it 들으면 신나", "this hit song is my favorite", "Look What You Made Me Do"})
+    void 띄어쓰기를_지우면_금칙어가_되는_평범한_편지는_통과한다(String text) {
+        assertThat(defaults.check(text, null, false).ok()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"씨 1 발", "시.발", "ㅅ ㅂ", "ㅅㅂㅠㅠ", "ﾵﾲ", "병 신 같 네", "개-새-끼", "ｆｕｃｋ",
+            "Ｆ.U.C.K you", "s h i t", "그냥 죽어라", "시발 6시 발매", "6시 발매 시발", "동창 녀석이 창녀래",
+            "시발 진짜 좋다"})
+    void 기본_금칙어는_띄어쓰기_기호_전각_문자로_바꾸거나_예외_옆에_붙여도_막는다(String text) {
+        assertThat(defaults.check(text, null, false).rule()).isEqualTo(MessagePolicy.RULE_BANNED);
+    }
+
+    @Test
+    void 직접_적은_노래는_영어_금칙어를_보지_않고_한국어_금칙어는_막는다() {
+        assertThat(defaults.checkSong("Bitch Better Have My Money", "Rihanna").ok()).isTrue();
+        assertThat(defaults.checkSong("Fuck You", "CeeLo Green").ok()).isTrue();
+        assertThat(defaults.checkSong("ｓｈｉｔ", null).ok()).isTrue();
+        assertThat(defaults.checkSong("6시 발매 신곡", "아저씨 밴드").ok()).isTrue();
+
+        assertThat(defaults.checkSong("시발 노래", null).rule()).isEqualTo(MessagePolicy.RULE_BANNED);
+        MessagePolicy.SongResult artist = defaults.checkSong("밤편지", "ㅅ ㅂ");
+        assertThat(artist.rule()).isEqualTo(MessagePolicy.RULE_BANNED);
+        assertThat(artist.field()).isEqualTo(MessagePolicy.FIELD_SONG_ARTIST);
+        // 메시지·별명·공개 글에서는 영어 금칙어도 막는다.
+        assertThat(defaults.check("Bitch Better Have My Money", null, false).rule())
+                .isEqualTo(MessagePolicy.RULE_BANNED);
+        assertThat(defaults.checkPublicText("fuck", 40, "제목", true).rule()).isEqualTo(MessagePolicy.RULE_BANNED);
     }
 }
