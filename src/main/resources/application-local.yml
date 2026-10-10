@@ -47,6 +47,8 @@ ml:
     provider-ids: kakao:dev-admin
   storage:
     card-cache-dir: ./build/cards
+  # 봇 확인(Turnstile)은 꺼 둔다. 로컬에서 위젯을 보려면 Cloudflare 가 공개한 시험 키(늘 통과)로 띄운다:
+  # ML_TURNSTILE_SITE_KEY=1x00000000000000000000AA ML_TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
 
 logging:
   level:

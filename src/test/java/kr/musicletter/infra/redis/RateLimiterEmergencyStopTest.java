@@ -18,7 +18,7 @@ class RateLimiterEmergencyStopTest {
     /** Redis 없이 도는 카운터(만료는 무시한다). */
     static class MemoryCounters extends RedisCounters {
 
-        private final Map<String, Long> values = new ConcurrentHashMap<>();
+        final Map<String, Long> values = new ConcurrentHashMap<>();
 
         MemoryCounters() {
             super(null);

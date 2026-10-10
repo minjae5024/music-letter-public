@@ -24,8 +24,15 @@ class ProdConfigurationValidatorTest {
                 new MusicLetterProperties.Discord(webhook),
                 new MusicLetterProperties.Analytics(null),
                 new MusicLetterProperties.Storage(null, "/var/lib/musicletter/cards", 2147483648L),
+
                 new MusicLetterProperties.RateLimit(5, 20, 300, 10, 10, 20, 120, 10),
-                new MusicLetterProperties.Jobs(true));
+                new MusicLetterProperties.Jobs(true),
+                turnstile("site-key", "secret-key"));
+    }
+
+    private static MusicLetterProperties.Turnstile turnstile(String siteKey, String secretKey) {
+        return new MusicLetterProperties.Turnstile(siteKey, secretKey,
+                "https://challenges.cloudflare.com/turnstile/v0/siteverify");
     }
 
     private static MusicLetterProperties.OAuth kakaoOnly() {
@@ -71,7 +78,8 @@ class ProdConfigurationValidatorTest {
                 p.youtube(), p.mail(),
                 new MusicLetterProperties.Kakao(mode, p.kakao().allowFake(), p.kakao().authBaseUrl(),
                         p.kakao().apiBaseUrl()),
-                p.oauth(), p.security(), p.admin(), p.discord(), p.analytics(), p.storage(), p.rateLimit(), p.jobs());
+                p.oauth(), p.security(), p.admin(), p.discord(), p.analytics(), p.storage(), p.rateLimit(), p.jobs(),
+                p.turnstile());
     }
 
     @Test
@@ -125,6 +133,27 @@ class ProdConfigurationValidatorTest {
     }
 
     @Test
+    void 봇_확인_키가_없거나_하나뿐이거나_시험_키면_기동은_하고_경고한다() {
+        assertThat(ProdConfigurationValidator.turnstileWarning(turnstile(null, ""))).contains("꺼져 있어요", "인스타그램");
+        assertThat(ProdConfigurationValidator.turnstileWarning(turnstile("site-key", null))).contains("둘 다");
+        assertThat(ProdConfigurationValidator.turnstileWarning(
+                turnstile("1x00000000000000000000AA", "1x0000000000000000000000000000000AA"))).contains("시험 키");
+        assertThat(ProdConfigurationValidator.turnstileWarning(turnstile("0x4AAAAAAAreal", "0x4AAAAAAAsecret"))).isNull();
+
+        MusicLetterProperties off = withTurnstile(props("https://ml.example.com", false, "yt-key", STRONG, kakaoOnly(),
+                "ml@example.com", "report@example.com", true, List.of("kakao:123"), "https://discord.example/hook"),
+                turnstile("", ""));
+        assertThat(ProdConfigurationValidator.problems(off)).isEmpty();
+        assertThat(ProdConfigurationValidator.warnings(off)).anyMatch(w -> w.contains("ML_TURNSTILE_SITE_KEY"));
+    }
+
+    private static MusicLetterProperties withTurnstile(MusicLetterProperties p, MusicLetterProperties.Turnstile t) {
+        return new MusicLetterProperties(p.baseUrl(), p.contactEmail(), p.operatorName(), p.donationUrl(), p.devLogin(),
+                p.youtube(), p.mail(), p.kakao(), p.oauth(), p.security(), p.admin(), p.discord(), p.analytics(),
+                p.storage(), p.rateLimit(), p.jobs(), t);
+    }
+
+    @Test
     void 금칙어가_기본_목록보다_적으면_경고한다() {
         assertThat(ProdConfigurationValidator.bannedWordsWarning(34, 34)).isNull();
         assertThat(ProdConfigurationValidator.bannedWordsWarning(40, 34)).isNull();
@@ -141,7 +170,7 @@ class ProdConfigurationValidatorTest {
     private static MusicLetterProperties withOperator(MusicLetterProperties p, String operator) {
         return new MusicLetterProperties(p.baseUrl(), p.contactEmail(), operator, p.donationUrl(), p.devLogin(),
                 p.youtube(), p.mail(), p.kakao(), p.oauth(), p.security(), p.admin(), p.discord(), p.analytics(),
-                p.storage(), p.rateLimit(), p.jobs());
+                p.storage(), p.rateLimit(), p.jobs(), p.turnstile());
     }
 
     @Test

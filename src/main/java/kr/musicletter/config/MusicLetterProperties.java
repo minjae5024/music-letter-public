@@ -25,7 +25,8 @@ public record MusicLetterProperties(
         @DefaultValue Analytics analytics,
         @DefaultValue Storage storage,
         @DefaultValue RateLimit rateLimit,
-        @DefaultValue Jobs jobs) {
+        @DefaultValue Jobs jobs,
+        @DefaultValue Turnstile turnstile) {
 
     /** 로컬 기본값. 운영에서는 개인정보 보호책임자 성명을 넣어야 기동한다(ProdConfigurationValidator). */
     public static final String DEFAULT_OPERATOR_NAME = "Music Letter 운영자";
@@ -136,5 +137,19 @@ public record MusicLetterProperties(
     }
 
     public record Jobs(@DefaultValue("true") boolean enabled) {
+    }
+
+    /**
+     * Cloudflare Turnstile(봇 확인). 사이트 키와 비밀 키가 모두 있어야 켜진다. 비어 있으면 보내기에 확인을 요구하지 않는다.
+     * 사이트 키는 화면이 위젯을 그릴 때(세션 정보), 비밀 키는 서버가 siteverify 로 토큰을 확인할 때 쓴다.
+     */
+    public record Turnstile(
+            String siteKey,
+            String secretKey,
+            @DefaultValue("https://challenges.cloudflare.com/turnstile/v0/siteverify") String verifyUrl) {
+
+        public boolean enabled() {
+            return StringUtils.hasText(siteKey) && StringUtils.hasText(secretKey);
+        }
     }
 }

@@ -73,14 +73,14 @@ public class Fixtures {
     public SendOutcome send(MusicBox box, String rawSenderToken, String ip, String videoId, String message,
                             String submitKey) {
         return sender.send(new SendCommand(box.getSlug(), submitKey, LetterSource.SEARCH, null, null, videoId, null,
-                message, false, null, hashing.senderToken(rawSenderToken), hashing.ip(ip), "JUnit"));
+                message, false, null, hashing.senderToken(rawSenderToken), hashing.ip(ip), "JUnit", ip, null));
     }
 
     /** 노래 제목·가수를 직접 적어 보낸다(기본 방법). 가수는 null 이어도 된다. */
     public SendOutcome sendText(MusicBox box, String rawSenderToken, String title, String artist, String message) {
         return sender.send(new SendCommand(box.getSlug(), UUID.randomUUID().toString(), LetterSource.TEXT, title, artist,
                 null, null, message, false, null, hashing.senderToken(rawSenderToken),
-                hashing.ip("10.0.2." + Math.abs(rawSenderToken.hashCode() % 250)), "JUnit"));
+                hashing.ip("10.0.2." + Math.abs(rawSenderToken.hashCode() % 250)), "JUnit", null, null));
     }
 
     public Letter letter(String publicId) {

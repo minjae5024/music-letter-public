@@ -57,6 +57,8 @@ public class SessionApiController {
         site.put("donationUrl", blankToNull(props.donationUrl()));
         site.put("gaId", blankToNull(props.analytics().gaMeasurementId()));
         site.put("devLogin", props.devLogin());
+        // 봇 확인 위젯의 사이트 키(공개 값). 꺼져 있으면 null 이고 화면은 위젯을 그리지 않는다.
+        site.put("turnstileSiteKey", props.turnstile().enabled() ? props.turnstile().siteKey() : null);
         site.put("operatorName", props.operatorName());
         site.put("termsVersion", MemberTerms.TERMS_VERSION);
         site.put("privacyVersion", MemberTerms.PRIVACY_VERSION);

@@ -23,8 +23,10 @@ public final class Dtos {
         return Boolean.TRUE.equals(b);
     }
 
+    /** turnstileToken: 서버가 TURNSTILE_REQUIRED 로 봇 확인을 요구했을 때 화면의 확인 위젯이 준 토큰(평소엔 빈 값). */
     public record SendRequest(String submitKey, String source, String songTitle, String songArtist, String videoId,
-                              String videoUrl, String message, Boolean showNickname, String nickname) {
+                              String videoUrl, String message, Boolean showNickname, String nickname,
+                              String turnstileToken) {
     }
 
     public record Sent(String slug, String letterPublicId, int seq, boolean sealed, String sealUntilText,

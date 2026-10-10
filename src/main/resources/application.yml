@@ -161,3 +161,7 @@ ml:
     member-report-daily: ${ML_RL_MEMBER_REPORT_DAILY:10}
   jobs:
     enabled: true
+  # Cloudflare Turnstile(봇 확인). 둘 다 있어야 켜진다. 비우면 보내기에 확인을 요구하지 않는다.
+  turnstile:
+    site-key: ${ML_TURNSTILE_SITE_KEY:}
+    secret-key: ${ML_TURNSTILE_SECRET_KEY:}

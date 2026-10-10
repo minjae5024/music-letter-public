@@ -4,6 +4,7 @@ import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import kr.musicletter.app.BannedWords;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +25,8 @@ public class ProdConfigurationValidator implements InitializingBean {
     private static final Logger log = LoggerFactory.getLogger(ProdConfigurationValidator.class);
     /** deploy/musicletter.env.example 의 ML_MAIL_FROM 자리표시 주소. */
     static final String EXAMPLE_MAIL_FROM = "발송계정@gmail.com";
+    /** Cloudflare 문서의 Turnstile 시험 키(1x00…AA 처럼 숫자·x·0 들·영문 두 자). */
+    private static final Pattern TEST_KEY = Pattern.compile("^[123]x0+[A-F]{2}$");
 
     private final MusicLetterProperties props;
     private final BannedWords bannedWords;
@@ -105,7 +108,31 @@ public class ProdConfigurationValidator implements InitializingBean {
         if (!p.oauth().naver().enabled()) {
             out.add("네이버 로그인이 꺼져 있어요(도메인 구매·검수 뒤 ML_OAUTH_NAVER_ID/SECRET).");
         }
+        String turnstile = turnstileWarning(p.turnstile());
+        if (turnstile != null) {
+            out.add(turnstile);
+        }
         return out;
+    }
+
+    /**
+     * 봇 확인이 꺼져 있거나 Cloudflare 시험 키면 경고. 기동은 막지 않는다
+     * (카카오톡·인스타그램 안의 브라우저에서 먼저 시험한 뒤 켜기로 했다). 문제없으면 null.
+     */
+    static String turnstileWarning(MusicLetterProperties.Turnstile t) {
+        boolean site = StringUtils.hasText(t.siteKey());
+        boolean secret = StringUtils.hasText(t.secretKey());
+        if (!site && !secret) {
+            return "ML_TURNSTILE_SITE_KEY·ML_TURNSTILE_SECRET_KEY 가 없어 봇 확인(Turnstile)이 꺼져 있어요"
+                    + "(카카오톡·인스타그램 안의 브라우저에서 시험한 뒤 넣어요).";
+        }
+        if (site != secret) {
+            return "ML_TURNSTILE_SITE_KEY 와 ML_TURNSTILE_SECRET_KEY 는 둘 다 있어야 켜져요(지금은 봇 확인이 꺼져 있어요).";
+        }
+        if (TEST_KEY.matcher(t.siteKey().strip()).matches() || TEST_KEY.matcher(t.secretKey().strip()).matches()) {
+            return "ML_TURNSTILE_* 에 Cloudflare 시험 키가 들어 있어 봇을 막지 못해요(시험이 끝나면 실제 키로 바꿔요).";
+        }
+        return null;
     }
 
     /** 금칙어가 기본 목록보다 적으면(운영 파일에서 뺀 단어가 있으면) 경고. 아니면 null. */

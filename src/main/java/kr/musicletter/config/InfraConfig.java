@@ -31,6 +31,8 @@ import kr.musicletter.infra.redis.MemberSessions;
 import kr.musicletter.infra.redis.RateLimiter;
 import kr.musicletter.infra.redis.RedisCounters;
 import kr.musicletter.infra.redis.YoutubeQuota;
+import kr.musicletter.infra.turnstile.HttpTurnstileVerifier;
+import kr.musicletter.infra.turnstile.TurnstileVerifier;
 import kr.musicletter.infra.youtube.FakeYoutubeApi;
 import kr.musicletter.infra.youtube.HttpYoutubeApi;
 import kr.musicletter.infra.youtube.OembedClient;
@@ -134,6 +136,20 @@ public class InfraConfig {
             return new FakeYoutubeApi();
         }
         return new HttpYoutubeApi(restClient(props.youtube().apiBaseUrl()), props.youtube().apiKey());
+    }
+
+    /** 봇 확인. 두 키가 모두 있을 때만 켜고, 없으면 보내기에 확인을 요구하지 않는다(운영은 경고만, ProdConfigurationValidator). */
+    @Bean
+    TurnstileVerifier turnstileVerifier(MusicLetterProperties props) {
+        return turnstileVerifier(props.turnstile());
+    }
+
+    static TurnstileVerifier turnstileVerifier(MusicLetterProperties.Turnstile turnstile) {
+        if (!turnstile.enabled()) {
+            log.info("Turnstile: 꺼짐(ML_TURNSTILE_SITE_KEY·ML_TURNSTILE_SECRET_KEY 없음)");
+            return TurnstileVerifier.DISABLED;
+        }
+        return new HttpTurnstileVerifier(restClient(null), turnstile.verifyUrl(), turnstile.secretKey());
     }
 
     @Bean

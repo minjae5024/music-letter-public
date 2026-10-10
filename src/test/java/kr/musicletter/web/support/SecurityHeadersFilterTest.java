@@ -10,7 +10,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class SecurityHeadersFilterTest {
 
     @Test
-    void CSP는_유튜브_임베드_썸네일_GA만_허용하고_인라인_스크립트를_막는다() throws Exception {
+    void CSP는_유튜브_임베드_썸네일_GA_봇_확인만_허용하고_인라인_스크립트를_막는다() throws Exception {
         MockHttpServletResponse res = new MockHttpServletResponse();
         new SecurityHeadersFilter().doFilter(new MockHttpServletRequest("GET", "/"), res, new MockFilterChain());
 
@@ -22,7 +22,9 @@ class SecurityHeadersFilterTest {
                 .contains("object-src 'none'")
                 .contains("frame-ancestors 'none'");
         String scriptSrc = csp.split("; ")[1];
-        assertThat(scriptSrc).startsWith("script-src").doesNotContain("unsafe-inline").doesNotContain("unsafe-eval");
+        assertThat(scriptSrc).startsWith("script-src").doesNotContain("unsafe-inline").doesNotContain("unsafe-eval")
+                .contains("https://challenges.cloudflare.com");
+        assertThat(csp.split("; ")[2]).startsWith("frame-src").contains("https://challenges.cloudflare.com");
         assertThat(res.getHeader("Referrer-Policy")).isEqualTo("strict-origin-when-cross-origin");
         assertThat(res.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
         assertThat(res.getHeader("Permissions-Policy")).contains("camera=()");

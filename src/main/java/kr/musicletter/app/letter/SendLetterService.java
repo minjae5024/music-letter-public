@@ -26,6 +26,7 @@ import kr.musicletter.infra.persistence.MusicBoxRepository;
 import kr.musicletter.infra.persistence.SenderBanRepository;
 import kr.musicletter.infra.persistence.SenderBlockRepository;
 import kr.musicletter.infra.redis.RateLimiter;
+import kr.musicletter.infra.turnstile.TurnstileVerifier;
 import kr.musicletter.infra.youtube.VideoInfo;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,15 +34,21 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.StringUtils;
 
 /**
  * 편지 전송.
  * 1 멱등 키 → 2 박스(닫힘·정지 410, 주인이 받기를 멈췄으면 409) → 3 차단된 발신자(주인 차단·관리자 차단)는
- * "유령 성공" → 4 발신 제한 → 5 메시지 필터 → 6 노래: 직접 적은 제목·가수면 같은 필터, 검색·링크면 영상 확인
+ * "유령 성공" → 4 발신 제한과 봇 확인(아래) → 5 메시지 필터 → 6 노래: 직접 적은 제목·가수면 같은 필터, 검색·링크면 영상 확인
  * (외부 호출, 트랜잭션 밖) → 7 짧은 트랜잭션(박스 행 잠금 → n통째 → 저장 → 알림 아웃박스 → 이벤트)
  * → 8 커밋 뒤 하루 카운터·쿨다운·전체 분당 카운터.
  * 순번이 uk_letter_box_seq 에 걸리면(letter_count 가 실제보다 작아진 경우) letter_count 를 가장 큰 순번에 맞추고
  * 한 번 다시 저장한다. 이 자가 복구가 돌면 운영 알림을 보낸다.
+ * <p>
+ * 봇 확인(Turnstile, 키가 있을 때만): 최근 30일 안에 확인을 통과하지 않은 발신자 토큰, 한도에 가까운 보내기
+ * (RateLimiter.SendCheck.nearLimit), IP 제한에 걸린 보내기는 확인 토큰을 요구한다(없으면 428 TURNSTILE_REQUIRED,
+ * 거절되면 400 TURNSTILE_FAILED). 통과하면 IP 제한은 풀어 준다(공용 와이파이). 쿠키 기준·박스·전체 제한은 그대로다.
+ * Cloudflare 에 묻지 못하면 확인이 없던 때처럼 다룬다: 새 토큰·한도 근접은 보내고, IP 제한은 429 그대로.
  */
 @Service
 public class SendLetterService {
@@ -49,6 +56,8 @@ public class SendLetterService {
     private static final Logger log = LoggerFactory.getLogger(SendLetterService.class);
     private static final int PROMO_BOX_THRESHOLD = 10;
     public static final String PAUSED_MESSAGE = "주인이 잠시 편지 받기를 멈췄어요. 나중에 다시 보내 주세요.";
+    public static final String TURNSTILE_REQUIRED_MESSAGE = "보내기 전에 사람인지 확인할게요. 아래 확인을 마치면 바로 보내져요.";
+    public static final String TURNSTILE_FAILED_MESSAGE = "확인이 끝나지 않았어요. 아래 확인을 다시 마쳐 주세요.";
 
     private final MusicBoxRepository boxes;
     private final LetterRepository letters;
@@ -56,6 +65,7 @@ public class SendLetterService {
     private final SenderBlockRepository blocks;
     private final SenderBanRepository bans;
     private final RateLimiter rateLimiter;
+    private final TurnstileVerifier turnstile;
     private final MessagePolicy messagePolicy;
     private final YoutubeCatalog catalog;
     private final NotificationService notifications;
@@ -68,8 +78,8 @@ public class SendLetterService {
 
     public SendLetterService(MusicBoxRepository boxes, LetterRepository letters, MemberRepository members,
                              SenderBlockRepository blocks, SenderBanRepository bans, RateLimiter rateLimiter,
-                             MessagePolicy messagePolicy, YoutubeCatalog catalog, NotificationService notifications,
-                             EventRecorder events, MlMetrics metrics, DiscordNotifier discord, IdGenerator ids,
+                             TurnstileVerifier turnstile, MessagePolicy messagePolicy, YoutubeCatalog catalog,
+                             NotificationService notifications, EventRecorder events, MlMetrics metrics, DiscordNotifier discord, IdGenerator ids,
                              TransactionTemplate tx, Clock clock) {
         this.boxes = boxes;
         this.letters = letters;
@@ -77,6 +87,7 @@ public class SendLetterService {
         this.blocks = blocks;
         this.bans = bans;
         this.rateLimiter = rateLimiter;
+        this.turnstile = turnstile;
         this.messagePolicy = messagePolicy;
         this.catalog = catalog;
         this.notifications = notifications;
@@ -88,11 +99,14 @@ public class SendLetterService {
         this.clock = clock;
     }
 
-    /** source 가 TEXT 면 songTitle·songArtist 를, SEARCH·URL 이면 videoId·videoUrl 을 쓴다. */
+    /**
+     * source 가 TEXT 면 songTitle·songArtist 를, SEARCH·URL 이면 videoId·videoUrl 을 쓴다.
+     * clientIp 는 봇 확인(siteverify 의 remoteip)에만 쓰고 저장하지 않는다. turnstileToken 은 화면의 확인 위젯이 준 값.
+     */
     public record SendCommand(String slug, String submitKey, LetterSource source, String songTitle,
                               String songArtist, String videoId, String videoUrl, String message,
                               boolean showNickname, String nickname, String senderTokenHash, String ipHash,
-                              String userAgent) {
+                              String userAgent, String clientIp, String turnstileToken) {
     }
 
     public record SendOutcome(String slug, String letterPublicId, int seq, boolean sealed, Instant sealUntil,
@@ -124,14 +138,18 @@ public class SendLetterService {
                     box.getSealUntil(), box.getTitle());
         }
 
-        // 4. 발신 제한
-        Optional<RateLimiter.Rule> limited = rateLimiter.checkSend(cmd.senderTokenHash(), cmd.ipHash(), box.getId(), now);
-        if (limited.isPresent()) {
-            RateLimiter.Rule rule = limited.get();
-            events.record(EventType.RATE_LIMITED, box.getId(), null, cmd.senderTokenHash(), Map.of("rule", rule.name()));
-            metrics.rateLimited(rule.name());
-            alertLimit(rule, box);
-            throw new RateLimitedException(rule.name(), rule.message(rateLimiter.limits().senderBoxDaily()));
+        // 4. 발신 제한과 봇 확인
+        boolean challengeOn = turnstile.enabled();
+        RateLimiter.SendCheck limitCheck = rateLimiter.inspectSend(cmd.senderTokenHash(), cmd.ipHash(), box.getId(),
+                now, challengeOn);
+        Optional<RateLimiter.Rule> limited = limitCheck.rule();
+        RateLimiter.Rule liftable = limited.filter(r -> challengeOn && r.ipRule()).orElse(null);
+        if (limited.isPresent() && liftable == null) {
+            throw rateLimited(limited.get(), box, cmd);
+        }
+        if (challengeOn && (liftable != null || limitCheck.nearLimit()
+                || !rateLimiter.humanPassed(cmd.senderTokenHash()))) {
+            requireHuman(cmd, box, liftable);
         }
 
         // 5. 메시지·별명 필터
@@ -187,6 +205,44 @@ public class SendLetterService {
             watchPromotion(video.videoId(), now);
         }
         return outcome;
+    }
+
+    private RateLimitedException rateLimited(RateLimiter.Rule rule, MusicBox box, SendCommand cmd) {
+        events.record(EventType.RATE_LIMITED, box.getId(), null, cmd.senderTokenHash(), Map.of("rule", rule.name()));
+        metrics.rateLimited(rule.name());
+        alertLimit(rule, box);
+        return new RateLimitedException(rule.name(), rule.message(rateLimiter.limits().senderBoxDaily()));
+    }
+
+    /**
+     * 봇 확인 토큰을 요구하고 확인한다. liftable 은 확인을 통과하면 풀어 줄 IP 제한(없으면 null)이다.
+     * 통과하면 발신자 토큰을 30일 기억해 다음 보내기부터는 새 토큰으로 보지 않는다.
+     */
+    private void requireHuman(SendCommand cmd, MusicBox box, RateLimiter.Rule liftable) {
+        if (!StringUtils.hasText(cmd.turnstileToken())) {
+            metrics.turnstile("required");
+            if (liftable != null) {
+                events.record(EventType.RATE_LIMITED, box.getId(), null, cmd.senderTokenHash(),
+                        Map.of("rule", liftable.name(), "turnstile", "required"));
+                metrics.rateLimited(liftable.name());
+            }
+            throw new Exceptions.UserFacingException(HttpStatus.PRECONDITION_REQUIRED, "TURNSTILE_REQUIRED",
+                    TURNSTILE_REQUIRED_MESSAGE);
+        }
+        TurnstileVerifier.Result result = metrics.external("turnstile",
+                () -> turnstile.verify(cmd.turnstileToken(), cmd.clientIp()));
+        metrics.turnstile(result.name().toLowerCase(java.util.Locale.ROOT));
+        switch (result) {
+            case PASSED -> rateLimiter.rememberHuman(cmd.senderTokenHash());
+            case FAILED -> throw Exceptions.badRequest("TURNSTILE_FAILED", TURNSTILE_FAILED_MESSAGE);
+            case UNAVAILABLE -> {
+                discord.alert("turnstile-unavailable", "봇 확인(Turnstile siteverify)에 묻지 못했어요. 확인 없이 받거나"
+                        + " IP 제한을 그대로 두고 있어요. 비밀 키(ML_TURNSTILE_SECRET_KEY)와 로그를 확인해 주세요.");
+                if (liftable != null) {
+                    throw rateLimited(liftable, box, cmd);
+                }
+            }
+        }
     }
 
     /** 박스가 편지를 받을 수 있는가. 닫힘·정지는 410, 주인이 멈췄으면 409. */

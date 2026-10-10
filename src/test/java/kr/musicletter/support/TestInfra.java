@@ -63,6 +63,13 @@ public class TestInfra {
         return new ScriptedKakaoApi();
     }
 
+    /** 봇 확인은 기본으로 꺼 둔다(키 없는 앱과 같다). 켜는 테스트가 직접 켜고 끈다. */
+    @Bean
+    @Primary
+    ScriptedTurnstileVerifier scriptedTurnstileVerifier() {
+        return new ScriptedTurnstileVerifier();
+    }
+
     /** 카드는 썸네일 없이(레코드 그림으로) 그린다. */
     @Bean
     @Primary

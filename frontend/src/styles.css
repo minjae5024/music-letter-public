@@ -163,6 +163,8 @@ p { margin: 0; }
 .counter { color: var(--muted); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .counter.over { color: var(--danger); }
 .help { margin-top: 6px; color: var(--muted); font-size: 13px; }
+/* 보내기 버튼 바로 위의 보내는 사람 안내 두 줄 */
+.send-notes { margin: 0 0 12px; padding-left: 18px; line-height: 1.5; }
 .pair { display: grid; grid-template-columns: 3fr 2fr; gap: 8px; }
 .check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
 .check + .check { margin-top: 14px; }

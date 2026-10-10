@@ -51,6 +51,11 @@ public class MlMetrics {
         registry.counter("ml.ratelimit.hits", "rule", rule).increment();
     }
 
+    /** 봇 확인: required(토큰 요구), passed, failed, unavailable(Cloudflare 에 묻지 못함). */
+    public void turnstile(String result) {
+        registry.counter("ml.turnstile", "result", result).increment();
+    }
+
     public void notification(String channel, String status) {
         registry.counter("ml.notifications", "channel", channel, "status", status).increment();
     }

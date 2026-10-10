@@ -4,6 +4,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import kr.musicletter.config.MusicLetterProperties.RateLimit;
 import org.slf4j.Logger;
@@ -12,6 +14,8 @@ import org.slf4j.LoggerFactory;
 /**
  * 발신 제한. IP 분당 제한은 시도마다 세고, 하루 제한·쿨다운·전체 분당 제한은 저장에 성공한 뒤에 센다.
  * 전체 분당 제한을 시도마다 세면 필터에 걸리는 글만 몰아 보내도 모든 사람의 보내기가 막히기 때문이다.
+ * 봇 확인(Turnstile)이 켜져 있으면 IP 제한은 확인을 통과한 보내기에 한해 풀 수 있다(공용 와이파이 오탐).
+ * 쿠키 기준(쿨다운·발신자 하루)·박스·전체 제한은 풀지 않는다.
  * Redis가 죽으면 전송을 막지 않고 제한만 건너뛴다(로그·메트릭).
  */
 public class RateLimiter {
@@ -22,6 +26,8 @@ public class RateLimiter {
     private static final DateTimeFormatter MINUTE = DateTimeFormatter.ofPattern("yyyyMMddHHmm");
     private static final Duration DAY_TTL = Duration.ofHours(48);
     private static final Duration MINUTE_TTL = Duration.ofMinutes(2);
+    /** 봇 확인을 한 번 통과한 발신자 토큰은 이 기간 동안 "새 토큰"으로 보지 않는다. */
+    static final Duration HUMAN_PASS_TTL = Duration.ofDays(30);
 
     public enum Rule {
         SENDER_COOLDOWN("조금 뒤에 다시 보내 주세요."),
@@ -45,6 +51,20 @@ public class RateLimiter {
         public String message(int limit) {
             return message.contains("%d") ? String.format(message, limit) : message;
         }
+
+        /** IP 로 세는 보내기 제한. 봇 확인을 통과하면 풀 수 있다. */
+        public boolean ipRule() {
+            return this == IP_PER_MINUTE || this == IP_BOX_DAILY;
+        }
+    }
+
+    /**
+     * 전송 전 검사 결과. rule 이 있으면 그 제한에 걸렸다.
+     * nearLimit 은 IP→박스 하루 제한의 절반, 박스 하루·전체 분당 제한의 80%에 닿았다는 뜻이다(봇 확인을 요구할 때).
+     */
+    public record SendCheck(Optional<Rule> rule, boolean nearLimit) {
+
+        static final SendCheck PASS = new SendCheck(Optional.empty(), false);
     }
 
     private final RedisCounters counters;
@@ -61,31 +81,76 @@ public class RateLimiter {
         return limits;
     }
 
-    /** 전송 전 검사. 걸리면 규칙을 돌려준다. */
+    /** 전송 전 검사(봇 확인 없음). 걸리면 규칙을 돌려준다. */
     public Optional<Rule> checkSend(String tokenHash, String ipHash, long boxId, Instant now) {
+        return inspectSend(tokenHash, ipHash, boxId, now, false).rule();
+    }
+
+    /**
+     * 전송 전 검사. 걸린 규칙이 여럿이면 원래 순서(쿨다운 → IP 분당 → 발신자 하루 → IP 하루 → 박스 → 전체)의 첫 규칙이다.
+     * ipLiftable(봇 확인이 켜짐)이면 풀 수 없는 규칙을 IP 규칙보다 먼저 돌려준다. 확인을 통과시킨 뒤에
+     * 다른 제한으로 다시 막히지 않게 하려는 것이다.
+     */
+    public SendCheck inspectSend(String tokenHash, String ipHash, long boxId, Instant now, boolean ipLiftable) {
         try {
             if (counters.exists(cooldownKey(tokenHash))) {
-                return Optional.of(Rule.SENDER_COOLDOWN);
+                return new SendCheck(Optional.of(Rule.SENDER_COOLDOWN), false);
             }
-            if (counters.increment("ml:rl:ip:" + ipHash + ":send:" + minute(now), MINUTE_TTL) > limits.ipSendPerMin()) {
-                return Optional.of(Rule.IP_PER_MINUTE);
+            long ipMinute = counters.increment("ml:rl:ip:" + ipHash + ":send:" + minute(now), MINUTE_TTL);
+            long senderBox = counters.get(senderBoxKey(tokenHash, boxId, now));
+            long ipBox = counters.get(ipBoxKey(ipHash, boxId, now));
+            long box = counters.get(boxKey(boxId, now));
+            long global = counters.get(globalKey(now));
+            List<Rule> hits = new ArrayList<>();
+            if (ipMinute > limits.ipSendPerMin()) {
+                hits.add(Rule.IP_PER_MINUTE);
             }
-            if (counters.get(senderBoxKey(tokenHash, boxId, now)) >= limits.senderBoxDaily()) {
-                return Optional.of(Rule.SENDER_BOX_DAILY);
+            if (senderBox >= limits.senderBoxDaily()) {
+                hits.add(Rule.SENDER_BOX_DAILY);
             }
-            if (counters.get(ipBoxKey(ipHash, boxId, now)) >= limits.ipBoxDaily()) {
-                return Optional.of(Rule.IP_BOX_DAILY);
+            if (ipBox >= limits.ipBoxDaily()) {
+                hits.add(Rule.IP_BOX_DAILY);
             }
-            if (counters.get(boxKey(boxId, now)) >= limits.boxDaily()) {
-                return Optional.of(Rule.BOX_DAILY);
+            if (box >= limits.boxDaily()) {
+                hits.add(Rule.BOX_DAILY);
             }
-            if (counters.get(globalKey(now)) >= limits.globalSendPerMin()) {
-                return Optional.of(Rule.GLOBAL_PER_MINUTE);
+            if (global >= limits.globalSendPerMin()) {
+                hits.add(Rule.GLOBAL_PER_MINUTE);
             }
-            return Optional.empty();
+            Optional<Rule> rule = ipLiftable
+                    ? hits.stream().filter(r -> !r.ipRule()).findFirst().or(() -> hits.stream().findFirst())
+                    : hits.stream().findFirst();
+            boolean near = ipBox * 2 >= limits.ipBoxDaily() || box * 5 >= limits.boxDaily() * 4L
+                    || global * 5 >= limits.globalSendPerMin() * 4L;
+            return new SendCheck(rule, near);
         } catch (RuntimeException e) {
             failOpen(e);
-            return Optional.empty();
+            return SendCheck.PASS;
+        }
+    }
+
+    /** 이 발신자 토큰이 최근(30일) 봇 확인을 통과했는가. Redis 가 죽었으면 다른 제한처럼 건너뛴다(true). */
+    public boolean humanPassed(String tokenHash) {
+        if (tokenHash == null) {
+            return false;
+        }
+        try {
+            return counters.exists(humanKey(tokenHash));
+        } catch (RuntimeException e) {
+            failOpen(e);
+            return true;
+        }
+    }
+
+    /** 봇 확인을 통과한 발신자 토큰을 기억한다. */
+    public void rememberHuman(String tokenHash) {
+        if (tokenHash == null) {
+            return;
+        }
+        try {
+            counters.set(humanKey(tokenHash), "1", HUMAN_PASS_TTL);
+        } catch (RuntimeException e) {
+            failOpen(e);
         }
     }
 
@@ -131,6 +196,10 @@ public class RateLimiter {
 
     private static String cooldownKey(String tokenHash) {
         return "ml:rl:tok:" + tokenHash + ":cd";
+    }
+
+    private static String humanKey(String tokenHash) {
+        return "ml:ts:tok:" + tokenHash;
     }
 
     private static String senderBoxKey(String tokenHash, long boxId, Instant now) {

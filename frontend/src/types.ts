@@ -12,6 +12,8 @@ export type Session = {
     donationUrl: string | null
     gaId: string | null
     devLogin: boolean
+    /** 봇 확인(Cloudflare Turnstile) 위젯의 사이트 키. 꺼져 있으면 null. */
+    turnstileSiteKey: string | null
     operatorName: string
     termsVersion: string
     privacyVersion: string
@@ -55,6 +57,8 @@ export type SendRequest = {
   message: string
   showNickname: boolean
   nickname: string
+  /** 서버가 TURNSTILE_REQUIRED 로 봇 확인을 요구했을 때 위젯이 준 토큰. 평소엔 빈 값. */
+  turnstileToken: string
 }
 
 export type Sent = {

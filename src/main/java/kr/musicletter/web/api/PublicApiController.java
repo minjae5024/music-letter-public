@@ -99,10 +99,11 @@ public class PublicApiController {
     public Dtos.Sent send(@PathVariable String slug, @RequestBody Dtos.SendRequest body, HttpServletRequest request,
                           HttpServletResponse response) {
         SenderIdentityService.Sender sender = senders.resolveOrIssue(request, response);
-        String ipHash = hashing.ip(ClientIp.resolve(request));
+        String ip = ClientIp.resolve(request);
         SendOutcome outcome = sendService.send(new SendCommand(slug, body.submitKey(), parseSource(body.source()),
                 body.songTitle(), body.songArtist(), body.videoId(), body.videoUrl(), body.message(),
-                Dtos.flag(body.showNickname()), body.nickname(), sender.tokenHash(), ipHash, request.getHeader("User-Agent")));
+                Dtos.flag(body.showNickname()), body.nickname(), sender.tokenHash(), hashing.ip(ip),
+                request.getHeader("User-Agent"), ip, body.turnstileToken()));
         return new Dtos.Sent(slug, outcome.letterPublicId(), outcome.seq(), outcome.sealed(),
                 outcome.sealUntil() == null ? null : Times.full(outcome.sealUntil()), outcome.boxTitle(),
                 senderNotify.issueToken(outcome.letterPublicId()));
