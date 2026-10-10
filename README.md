@@ -11,13 +11,16 @@
 - 편지마다 공개(곡+메시지)·숨김·삭제를 정한다. 공개한 편지는 박스 페이지와 OG 카드(2:1)·스토리 카드(9:16)로 나간다. 박스도 링크 미리보기(2:1)와 스토리(9:16, 유튜브 데이터 없음) 카드가 있다. 카드의 유튜브 썸네일 사용은 쿼터 감사에서 확인받는다.
 - 새 편지·봉인 열림은 이메일(Gmail SMTP) 또는 카카오톡 나에게 보내기로 알린다. 새 편지 알림은 박스마다 묶는다: 한동안 조용하던 박스의 첫 통은 바로, 그 뒤 20분 안에 온 편지는 모아서 "N통 더" 한 번(편지가 계속 오면 20분마다), 박스마다 하루 20번까지. 박스를 지우면 모아 두던 알림은 보내지 않는다. 보낸 사람은 "주인이 열면 한 번 알림"을 신청할 수 있다.
 - 주인은 박스 설정에서 편지 받기를 잠시 멈출 수 있다(봉인 중에도). 멈춘 동안 보내기 화면에 안내가 보이고 보내기는 409다. "오늘 들어온 편지 모두 숨기기"도 봉인 중에 쓸 수 있다.
-- 발신 제한(발신자→박스 하루 5통, IP→박스 20통, 박스 300통, 10초 쿨다운, IP 분당 10회 시도, 전체 분당 120통)과 필터(금칙어·반복·링크·연락처·메신저 아이디, 별명의 운영자·서비스 사칭)가 있다. 전체 분당 한도와 하루 한도는 저장된 편지만 세고, IP 기준 제한·기록은 IPv6면 /64 단위다. 전체 분당·박스 하루 한도에 걸리면 디스코드로 알린다(박스 하루 한도는 박스마다 하루 한 번).
+- 발신 제한(발신자→박스 하루 5통, IP→박스 20통, 박스 300통, 10초 쿨다운, IP 분당 10회 시도, 전체 분당 120통)과 필터(금칙어·반복·링크·연락처·메신저 아이디, 별명의 운영자·서비스 사칭)가 있다. 전체 분당 한도와 하루 한도는 저장된 편지만 세고, IP 기준 제한·기록은 IPv6면 /64 단위다. 전체 분당·박스 하루 한도에 걸리면 디스코드로 알린다(박스 하루 한도는 박스마다 하루 한 번). Turnstile 키를 넣으면 처음 보내는 브라우저(30일 안에 확인을 통과한 적 없음), 한도에 가까운 경우, IP 제한에 걸린 경우에만 봇 확인을 요구한다. 통과하면 IP 제한만 풀리고 쿠키·박스·전체 제한은 그대로다. 키가 비면 확인 없이 돈다.
+- 보낸 편지는 보낸 사람이 고치거나 지울 수 없다(문의 메일로 요청해도). 보내기 버튼 위에 공개될 수 있다는 점과 보관하는 정보를 알린다.
 - 별명은 공개 화면과 카드에 "(별명)"으로 표시한다(보낸 사람이 직접 적은 이름).
 - 신고(수신자·공개, 모달 창), 관리자 조치(숨김·30일 임시조치·삭제), 발신자 차단(성공처럼 보이고 저장하지 않음). 수신자는 신고하면서 보낸 사람 차단을 함께 고를 수 있다. 차단은 보낸 사람의 브라우저 쿠키(`ml_sid`) 기준이라 다른 앱·브라우저에서 보내면 걸리지 않고, 화면·약관도 그만큼만 약속한다.
+- 공개된 편지 신고는 로그인한 회원만 한다(하루 10건, `ML_RL_MEMBER_REPORT_DAILY`). 개인정보·성적인 내용이거나 서로 다른 회원 2명이 신고하면 공개를 자동으로 멈추고 '검토 중'으로 표시한다(`letter.review_hold_at`). 그동안 주인은 다시 공개할 수 없고, 운영자가 조치하거나 남은 신고를 모두 기각하면 풀린다. 결과 메일은 신고한 회원의 인증된 이메일로만 보낸다.
 - 관리자 직접 조치: 편지 삭제(임시조치한 편지 포함), 박스 정지·해제(공개 페이지·보내기 410, 주인은 수신함을 그대로 본다), 보낸 사람을 모든 박스에서 1년 막기(브라우저 구분값 해시 기준). 관리 화면에서 박스 주소나 편지 주소로 찾고, 조치는 event_log 의 ADMIN_ACTION 으로 남는다. 복원은 조치 전에 숨겨져 있던 편지를 숨김으로 돌린다.
 - 임시조치한 공개 편지의 주소는 404 대신 451 "권리침해 신고로 임시조치된 편지예요"(기한 포함, 기한이 지나 결정을 기다리는 동안에는 날짜 없이)를 보인다. 결정이 필요한 임시조치(만료 7일 전·만료)는 관리 화면 대시보드에 늘 보이고, 디스코드에는 편지마다 단계별로 한 번만 알린다.
 - 가입 화면은 필수 동의(만 14세, 약관, 개인정보 수집·이용)와 고지 표(목적·항목·보유 기간·동의하지 않을 때)를 보여 준다. 로그인 계정의 이메일은 따로 고른 사람만 알림용으로 저장하고, 알림 설정에서 지울 수 있다.
-- 보관 기간: 발신 IP 해시·UA 90일, 지운 편지 행 90일, 신고·관리자 발신자 차단 1년. 정리는 매일 05:30 잡이 한다(정리마다 짧은 트랜잭션, event_log 는 5,000행씩). 편지·박스를 지우거나 탈퇴하면 카드 이미지 파일도 바로 지우고, 탈퇴하면 다른 기기의 로그인 세션도 끝낸다.
+- 보관 기간: 발신 IP 해시·UA 90일, 지운 편지 행 90일, 신고·관리자 발신자 차단 1년, event_log 의 통계용 구분값 90일(행은 1년), 관리자 열람 기록(`admin.log`) 1년. 회원과 익명 발신자는 통계·접속 기록의 같은 줄에 남기지 않는다. 봉인된 박스의 '열리면 알림' 신청은 봉인이 풀린 뒤 7일까지 둔다. 정리는 매일 05:30 잡이 한다(정리마다 짧은 트랜잭션, event_log 는 5,000행씩). 편지·박스를 지우거나 탈퇴하면 카드 이미지 파일도 바로 지우고, 탈퇴하면 다른 기기의 로그인 세션도 끝낸다. 탈퇴하면 그 회원의 알림 기록에서 받는 주소와 내용을 지우고, 카카오 계정 연결을 끊는다(실패하면 어드민 키로 최대 7일 다시 시도). 카카오 알림을 해제하면 talk_message 동의를 철회한다.
+- 운영 경보(디스코드, 운영 필수): 신고 접수, 12시간 넘게 처리하지 않은 신고, Redis·DB 연결 장애(10분 안에 실패한 초가 5개 이상)와 복구, 배치 잡 실패, 백업 실패.
 - 관리 화면(/admin)과 관리 API(/api/admin)는 Tailscale 대역과 로컬에서만 열린다. 터널로 들어온 요청은 404로 숨긴다. 운영에서는 SSH 터널로 연 `http://localhost:8083`에서 로그인한다("관리 화면 접속").
 - 화면은 어두운 테마 하나다(바탕 #232931, 면 #393E46, 강조 #4ECCA3, 글자 #EEEEEE). 공유 카드는 편지가 잠금화면 구도(썸네일 대표색 바탕), 박스가 밤하늘 구도다. 카드의 일본어·중국어는 대체 글꼴(Pretendard JP, Noto Sans SC)로 그린다.
 - 수신함과 공개 목록은 편지 타일 격자(썸네일·노래·가수·보낸 사람)이고, 누르면 화면 가운데 모달에서 재생·편지·공개·신고를 다룬다.
@@ -94,7 +97,7 @@ http://localhost:5173 이 Vite 개발 서버이고 `/api` 등은 8083 으로 넘
 | `web` | 화면·API 컨트롤러, 인증(OAuth·가입 확인), 보안 헤더·관리 화면 접근·접속 로그 필터 |
 | `config` | 설정 값(`ml.*`), 보안·세션 쿠키·예약 잡·운영 기동 검사 |
 
-DB 스키마는 `src/main/resources/db/migration/` 의 V1~V5 다. V1 은 처음 스키마이고, 새 마이그레이션은 이전 판이 그대로 돌 수 있게(하위 호환으로) 다음 번호로 쓴다(V5: 박스·편지 낙관적 잠금 버전, 받기 멈춤·정지·알림 묶음 칸, `sender_ban`, `event_log(created_at)` 인덱스). 규칙과 실패했을 때의 복구는 아래 "DB 변경과 복구"에 있다.
+DB 스키마는 `src/main/resources/db/migration/` 의 V1~V7 이다. V1 은 처음 스키마이고, 새 마이그레이션은 이전 판이 그대로 돌 수 있게(하위 호환으로) 다음 번호로 쓴다(V5: 박스·편지 낙관적 잠금 버전, 받기 멈춤·정지·알림 묶음 칸, `sender_ban`, `event_log(created_at)` 인덱스, V6: 신고 검토 중 표시 `letter.review_hold_at`, V7: 카카오 연결 끊기 재시도 `kakao_unlink_retry`). 규칙과 실패했을 때의 복구는 아래 "DB 변경과 복구"에 있다.
 편지 상태를 바꾸는 코드는 박스 행 → 편지 행 순서로 잠그고(`LetterLocks`), 공개 곡 수는 원자적 UPDATE 로만 바꾼다. 보내기가 `uk_letter_box_seq` 에 걸리면 letter_count 를 가장 큰 순번에 맞추고 한 번 다시 저장한다(디스코드 경고).
 
 ## 설정
@@ -108,16 +111,17 @@ DB 스키마는 `src/main/resources/db/migration/` 의 V1~V5 다. V1 은 처음 
 
 1. **도메인**: 구매 뒤 Cloudflare에 연결한다. 정해지면 아래 콜백 주소의 `<도메인>`을 채운다.
 2. **YouTube Data API v3**: Google Cloud 프로젝트에서 API를 켜고 API 키를 만든다. 키는 "YouTube Data API v3"만 쓰도록 제한한다. 서비스가 열리면 쿼터 확장 신청서(서비스 주소·개인정보처리방침 주소 필요)를 낸다. 신청서에는 공유 카드의 썸네일 사용 범위를 함께 적는다. 승인 전에는 하루 검색 95회·유닛 9,000으로 스스로 막는다(`ML_YT_SEARCH_DAILY_LIMIT`, `ML_YT_UNITS_DAILY_LIMIT`).
-3. **카카오**: 카카오 디벨로퍼스 앱 → 카카오 로그인 켜기, Client Secret 켜기. Redirect URI 두 개 `https://<도메인>/login/oauth2/code/kakao`, `https://<도메인>/me/settings/kakao/callback`. 동의 항목은 이메일(선택)과 카카오톡 메시지 전송(talk_message)이다. talk_message는 비즈 앱 전환이 필요하다. [앱] → [플랫폼] → Web의 사이트 도메인에 `https://<도메인>`을 등록한다(카카오톡 알림의 링크 버튼은 등록한 도메인만 열린다). 비즈 앱 전환이나 talk_message 승인이 늦으면 `ML_KAKAO_MODE=disabled`로 로그인은 켜 두고 알림 연결만 숨긴다.
+3. **카카오**: 카카오 디벨로퍼스 앱 → 카카오 로그인 켜기, Client Secret 켜기. Redirect URI 두 개 `https://<도메인>/login/oauth2/code/kakao`, `https://<도메인>/me/settings/kakao/callback`. 동의 항목은 이메일(선택)과 카카오톡 메시지 전송(talk_message)이다. talk_message는 비즈 앱 전환이 필요하다. [앱] → [플랫폼] → Web의 사이트 도메인에 `https://<도메인>`을 등록한다(카카오톡 알림의 링크 버튼은 등록한 도메인만 열린다). 비즈 앱 전환이나 talk_message 승인이 늦으면 `ML_KAKAO_MODE=disabled`로 로그인은 켜 두고 알림 연결만 숨긴다. 앱 키 화면의 어드민 키는 서버 `/etc/musicletter.env`의 `ML_KAKAO_ADMIN_KEY`에만 넣는다(저장소·예시 파일·에이전트 세션에는 넣지 않는다). 알림 토큰이 없는 카카오 회원이 탈퇴할 때 연결 끊기(`/v1/user/unlink`)에 쓴다. 비어 있으면 운영 기동 때 경고가 남고, 그런 회원의 연결 끊기는 재시도 대상으로 최대 7일 남았다가 지워진다.
 4. **Google**: OAuth 동의 화면(외부, openid·email 범위)과 웹 클라이언트. 리디렉션 URI `https://<도메인>/login/oauth2/code/google`.
 5. **네이버**: 애플리케이션 등록(콜백 `https://<도메인>/login/oauth2/code/naver`) 뒤 검수를 신청한다. 검수 전까지는 키를 비워 두면 버튼이 숨는다.
 6. **Gmail**: 보내는 계정에 2단계 인증을 켜고 앱 비밀번호를 만든다(`ML_MAIL_USER`, `ML_MAIL_APP_PASSWORD`). 개인 계정 대신 알림 발송 전용 계정을 권한다. 보내는 사람 이름은 `ML_MAIL_FROM="Music Letter <그 계정 주소>"`로 정하고, 답장은 `ML_CONTACT_EMAIL`로 간다(앱이 Reply-To를 붙인다). 하루 450통에서 스스로 멈추고 나머지는 저녁 요약으로 묶는다. 구글 계정 비밀번호를 바꾸면 앱 비밀번호가 모두 폐기되므로 새로 만들어 넣는다(로그인이 거절되면 디스코드로 바로 알린다).
 7. **운영 연락처**: 신고·문의 전용 이메일(`ML_CONTACT_EMAIL`)과 개인정보처리방침에 적을 보호책임자 성명(`ML_OPERATOR_NAME`). 성명이 비었거나 예시의 자리표시·기본값이면 운영 기동이 멈춘다. 문의 이메일이 주소 하나의 형식이 아니거나 `ML_MAIL_FROM`에 예시 주소(`발송계정@gmail.com`)가 남아 있어도 멈춘다. 신고는 24시간 안에 1차 조치한다.
-8. **디스코드 웹훅**(운영 알림), **GA4 측정 ID**, **후원 링크**는 선택이다.
+8. **디스코드 웹훅**(`ML_DISCORD_WEBHOOK_URL`, 필수): 운영 경보를 받는다(위 '기능'의 운영 경보). 비었거나 `https://`로 시작하지 않으면 운영 기동이 멈춘다. 서버가 통째로 꺼지면 앱이 보내는 알림도 오지 않는다(외부 업타임 점검은 정하지 않았다). **GA4 측정 ID**·**후원 링크**는 선택이다.
 9. **비밀 키 3개**: 서버에서 `openssl rand -base64 48`로 만든다(`ML_CRYPTO_KEY`, `ML_HASH_PEPPER`, `ML_SENDER_COOKIE_KEY`). 페퍼를 바꾸면 차단·제한 기록이 끊기므로 유출 때만 바꾼다.
 10. **관리자 지정**: 운영에서 한 번 로그인한 뒤 `제공자:식별번호`(예: `kakao:1234567890`)를 `ML_ADMIN_PROVIDER_IDS`에 넣고 재시작한다. 값은 서버에서 `sudo mysql musicletter -e "SELECT CONCAT(LOWER(provider), ':', provider_user_id) AS admin_id, created_at FROM member ORDER BY id DESC LIMIT 5"`로 찾는다. 관리자 권한은 로그인할 때 붙으므로 재시작 뒤 아래 "관리 화면 접속"으로 다시 로그인한다.
 11. **로그인 버튼 모양**: 지금은 브랜드 색 바탕에 글자만 있는 버튼이다. 공개 전에 카카오·네이버·Google의 로그인 버튼 디자인 가이드(로고 포함)에 맞춘다.
 12. **관리자 로그인 콜백**: 관리자로 쓸 계정의 제공자 콘솔에 `http://localhost:8083/login/oauth2/code/<kakao|google|naver>`를 3~5번의 공개 도메인 콜백과 함께 추가로 등록한다. 관리 화면은 SSH 터널의 localhost에서만 로그인되고, 이 주소가 등록돼 있지 않으면 제공자가 로그인을 거절한다.
+13. **Turnstile(봇 확인)**: Cloudflare 대시보드 → Turnstile에서 위젯을 만든다(호스트 이름은 서비스 도메인, 모드 Managed). 사이트 키·비밀 키를 `ML_TURNSTILE_SITE_KEY`·`ML_TURNSTILE_SECRET_KEY`에 넣는다. 비워 두면 봇 확인 없이 돌고 기동 로그에 경고만 남는다. 켜기 전에 카카오톡(안드로이드·iOS)·인스타그램 앱 안 브라우저에서 처음 보내기를 해 위젯이 뜨고 → 저절로 다시 보내지고 → 완료 화면이 나오는지, 같은 브라우저의 두 번째 보내기는 묻지 않는지, 실패하면 '브라우저로 열기' 안내가 나오는지 본다. 문제가 있으면 키를 비우고 재시작한다. 로컬 시험은 Cloudflare 공개 시험 키(`application-local.yml` 주석)로 한다.
 
 ## 서버 준비(홈서버, 본인 터미널에서)
 
@@ -153,9 +157,15 @@ sudo install -m 755 -o root -g root deploy/deploy.sh deploy/backup.sh /opt/music
 - systemd: `deploy/musicletter.service`를 `/etc/systemd/system/`에 넣고 `sudo systemctl daemon-reload` 후 `enable --now`.
 - Cloudflare Tunnel: `deploy/cloudflared-ingress.yml`의 두 항목을 기존 ingress 위에 추가하고 cloudflared를 재시작한다. 앱 포트는 외부에 열지 않는다.
 - Cloudflare SSL/TLS → Edge Certificates → **Always Use HTTPS**를 켠다. 쿠키(`ML_XSRF`·`ml_sid`)가 Secure 라서 `http://`로 들어온 사람은 보내기가 403(CSRF)으로 실패한다(앱은 http를 https로 돌리지 않는다).
-- 백업: root crontab에 `30 3 * * * /opt/musicletter/backup.sh`. 배포 직전에는 `deploy.sh`가 `backup.sh pre-deploy`로 한 번 더 뜬다(`/var/backups/musicletter/ml-pre-deploy-<날짜>-<시각>.sql.gz`, 7일 보관).
+- 백업: root crontab에 `30 3 * * * /opt/musicletter/backup.sh`. 덤프를 `/var/backups/musicletter`에 7일 두고, 운영 금칙어 파일과 함께 age로 암호화해 Google Drive에 올린다(30일 보관, 휴지통을 거치지 않고 지운다). 배포 직전에는 `deploy.sh`가 `backup.sh pre-deploy`로 한 번 더 뜬다(`ml-pre-deploy-<날짜>-<시각>.sql.gz`, 로컬만, 7일). 실패하면 디스코드로 알리고, 기록은 `journalctl -t musicletter-backup`에 남는다.
+  1. 설치: `sudo apt install age rclone`.
+  2. 암호화 키: 서버가 아니라 이 PC에서 `age-keygen -o musicletter-backup.key`. 출력된 공개키(`age1...`)만 서버에 넣는다. 개인키 파일 내용은 비밀번호 관리자에 넣고 PC의 파일은 지운다. 이 키가 없으면 백업을 열 수 없다.
+  3. Google Drive 연결은 본인 터미널에서: `sudo rclone config` → n(새 리모트) → 이름 `gdrive` → Google Drive → scope는 `drive.file`(rclone이 만든 파일만 접근). 서버에 브라우저가 없으면 "Use auto config? n"을 고르고, 브라우저가 있는 PC에서 `rclone authorize "drive"`로 받은 토큰을 붙여 넣는다. 확인은 `sudo rclone lsd gdrive:`.
+  4. 설정: `deploy/backup.env.example`을 `/etc/musicletter-backup.env`로 복사하고(root:root, 600) `ML_BACKUP_AGE_RECIPIENT`(공개키)와 `ML_BACKUP_RCLONE_DEST`(예: `gdrive:musicletter-backup`)를 채운다. `ML_BACKUP_PING_URL`은 선택이다. healthchecks.io 같은 서비스에 하루 주기·여유 1시간으로 체크를 만들고 그 핑 주소를 넣으면, 백업 성공 핑이 끊길 때 그 서비스가 알린다.
+  5. 한 번 손으로 돌려 본다: `sudo /opt/musicletter/backup.sh && sudo rclone ls gdrive:musicletter-backup`.
+  6. `/etc/musicletter.env`의 값(특히 `ML_CRYPTO_KEY`·`ML_HASH_PEPPER`·`ML_SENDER_COOKIE_KEY`)도 비밀번호 관리자에 따로 둔다. 백업에는 들어 있지 않고, 잃으면 카카오 토큰을 풀 수 없으며 차단·제한 기록이 끊긴다.
 - Tailscale: 관리 콘솔 Machines에서 이 서버 노드의 메뉴 → Disable key expiry를 켠다. 켜지 않으면 노드 키가 만료돼(기본 180일) Actions 배포(`deploy.yml`)와 Tailscale 관리 접속이 함께 끊긴다. 서비스는 터널로 계속 떠 있어서 늦게 알게 된다.
-- 금칙어 운영 목록(선택): `deploy/banned-words.example.txt` 참고, `/var/lib/musicletter/banned-words.txt`. 이 파일은 기본 목록에 더해지고 `-단어` 줄만 기본 목록에서 뺀다. 빼서 기본 목록보다 적어지면 기동 경고와 디스코드 알림이 간다. 관리 화면 대시보드에서 개수와 출처를 확인한다.
+- 금칙어 운영 목록(선택): `deploy/banned-words.example.txt` 참고, `/var/lib/musicletter/banned-words.txt`. 이 파일은 기본 목록에 더해지고 `-단어` 줄만 기본 목록에서 뺀다. 빼서 기본 목록보다 적어지면 기동 경고와 디스코드 알림이 간다. 관리 화면 대시보드에서 개수와 출처를 확인한다. 비교는 공백·숫자·기호를 지우고 전각·반각 문자를 접은 소문자로 하는 부분 일치다. 평범한 말이 막히면("6시 발매" → "시발") 운영 파일에서 빼지 말고 코드의 오탐 예외(`MessagePolicy.FALSE_POSITIVES`)에 더한다. 직접 적은 노래 제목·가수 칸은 영문 금칙어를 보지 않는다. 처음 올릴 때는 저장소 밖에서 검토한 초안(`deploy/banned-words.draft.txt`, git에 올리지 않음)을 복사하고, 관리 화면에서 금칙어를 다시 읽는다.
 - 메모리: 첫 배포 뒤 아래 "JVM 메모리 확인"으로 한 번 잰다.
 
 ### JVM 메모리 확인
@@ -178,7 +188,7 @@ sudo install -m 755 -o root -g root deploy/deploy.sh deploy/backup.sh /opt/music
 - `deploy.sh` 순서: 올라온 파일이 jar인지 확인 → 배포 직전 DB 덤프(실패하면 아무것도 바꾸지 않고 멈춘다) → `releases/`에 판 저장 → 교체·재시작 → `/healthz`를 60초 동안 본다. 실패하면 전 판으로 되돌리고 같은 확인을 다시 해서 `ROLLBACK OK`나 `ROLLBACK FAILED`를 찍는다. `ROLLBACK FAILED`면 대개 DB 문제다("DB 변경과 복구").
 - 판은 `/opt/musicletter/releases/musicletter-<UTC 시각>-<커밋>.jar`로 최근 3개를 남긴다. 지금 도는 판은 `releases/CURRENT`, `curl -s http://127.0.0.1:9083/actuator/info`의 `build.commit`, 디스코드 일일 요약의 마지막 줄에서 본다.
 - 헬스는 통과했는데 화면이 깨졌으면 서버에서 `sudo /opt/musicletter/deploy.sh rollback`. 바로 전 판으로 되돌리고 같은 헬스 확인을 한다. 되돌린 판은 `.failed`로 바뀌어 남길 3개에서 빠지므로, 다시 배포해도 마지막 정상 판이 지워지지 않는다.
-- 배포 시각: 00:10(일일 집계), 04:30·05:00·05:30(영상 정보 갱신·카카오 토큰 갱신·보관 정리), 09:00(디스코드 요약), 21:00(저녁 요약) 근처에는 배포하지 않는다. 재시작 동안의 예약 실행은 다시 돌지 않는다. 21:00 요약은 기동할 때 놓친 것을 한 번 돌리고 일일 집계는 최근 3일을 다시 세지만, 나머지는 다음 날로 밀린다.
+- 배포 시각: 00:10(일일 집계), 04:30·05:00·05:30(영상 정보 갱신·카카오 토큰 갱신·보관 정리), 09:00(디스코드 요약), 21:00(저녁 요약) 근처에는 배포하지 않는다. 매시 20분의 카카오 연결 끊기 재시도와 10분마다의 미처리 신고 확인은 놓쳐도 다음 차례에 다시 돈다. 재시작 동안의 예약 실행은 다시 돌지 않는다. 21:00 요약은 기동할 때 놓친 것을 한 번 돌리고 일일 집계는 최근 3일을 다시 세지만, 나머지는 다음 날로 밀린다.
 - 종료는 요청 마무리 20초, 돌던 잡 마무리 15초 안에 끝난다(`spring.lifecycle.timeout-per-shutdown-phase`, `TimeoutStopSec=45`).
 - Actions는 jar만 바꾼다. `deploy/`의 스크립트나 유닛 파일이 바뀐 판은 서버에서 먼저 다시 설치한다: `sudo install -m 755 -o root -g root deploy/deploy.sh deploy/backup.sh /opt/musicletter/`, 유닛은 `/etc/systemd/system/`에 다시 넣고 `sudo systemctl daemon-reload`.
 - 필요한 저장소 Secrets와 sudoers 설정은 `deploy.yml` 머리말과 `deploy/sudoers-musicletter.example`에 있다.
@@ -207,6 +217,18 @@ sudo install -m 755 -o root -g root deploy/deploy.sh deploy/backup.sh /opt/music
 5. `sudo systemctl start musicletter` 뒤 `curl -s http://127.0.0.1:8083/healthz`.
 6. 마이그레이션을 고쳐 다시 배포한다. 실패 기록을 지웠으므로 같은 버전 번호를 써도 된다.
 
+## 백업 복원
+
+Google Drive 사본으로 되돌리는 절차다. 출시 전에 로컬 Docker MySQL로 한 번, 그 뒤로는 달마다 해 본다.
+
+1. 받기: 개인키가 있는 PC에서 `rclone copy gdrive:musicletter-backup/ml-<날짜>.sql.gz.age .`(또는 Drive 웹에서 내려받기).
+2. 복호화: `age -d -i musicletter-backup.key -o ml-<날짜>.sql.gz ml-<날짜>.sql.gz.age`. 개인키는 비밀번호 관리자에서 잠시 파일로 꺼냈다가, 끝나면 지운다.
+3. 시험 복원(로컬): `docker run -d --name ml-restore -e MYSQL_ROOT_PASSWORD=<임시> -e MYSQL_DATABASE=musicletter mysql:8.4` → `gunzip -c ml-<날짜>.sql.gz | docker exec -i ml-restore mysql -uroot -p<임시> musicletter`.
+4. 운영 복원: `scp`로 `.sql.gz`를 서버에 옮긴 뒤 `sudo systemctl stop musicletter` → `gunzip -c ml-<날짜>.sql.gz | sudo mysql musicletter`. 덤프는 그 안의 표만 지우고 다시 만든다(이후에 생긴 표는 "DB 변경과 복구" 4번처럼 `SHOW TABLES`로 보고 지운다).
+5. 확인: `SELECT version, success FROM flyway_schema_history ORDER BY installed_rank;`의 마지막 버전이 지금 판의 마이그레이션과 같은지, `SELECT (SELECT COUNT(*) FROM member) m, (SELECT COUNT(*) FROM music_box) b, (SELECT COUNT(*) FROM letter) l, (SELECT COUNT(*) FROM report) r;`가 백업 시점과 맞는지 본다. 운영이면 `sudo systemctl start musicletter` 뒤 `curl -s http://127.0.0.1:8083/healthz`.
+6. 금칙어: `age -d -i <키> banned-words-<날짜>.txt.age > banned-words.txt`로 풀고, `/var/lib/musicletter/banned-words.txt`에 musicletter 소유로 넣은 뒤 재시작한다.
+7. 평문 덤프와 꺼낸 키 파일을 지운다(`docker rm -f ml-restore` 포함).
+
 ## 관리 화면 접속
 
 공개 도메인의 `/admin`은 cloudflared와 앱이 404로 막고, `http://<Tailscale IP>:8083`에서는 세션·CSRF 쿠키가 Secure라 브라우저가 저장하지 않는다. 그래서 SSH 터널로 서버의 8083을 이 PC의 `localhost:8083`에 붙여 들어간다. 루프백이라 앱의 관리 대역 검사를 통과하고, 로그인 콜백도 요청이 들어온 주소(`http://localhost:8083/login/oauth2/code/<제공자>`)로 돌아온다.
@@ -231,7 +253,7 @@ sudo install -m 755 -o root -g root deploy/deploy.sh deploy/backup.sh /opt/music
 
 - `/etc/musicletter.env`에 `ML_RL_GLOBAL_SEND_PER_MIN=0`을 넣고 `sudo systemctl restart musicletter`. 모든 보내기가 "지금 보내는 사람이 많아요" 응답으로 막힌다. 박스 열람·수신함·공개 목록은 그대로다.
 - 풀 때는 그 줄을 지우고 다시 재시작한다.
-- Redis가 내려가 있으면 발신 제한 전체가 꺼져(막지 않고 통과) 이 방법도 듣지 않는다. `/healthz`의 `redis`를 먼저 본다.
+- Redis가 내려가 있으면 발신 제한 전체가 꺼져(막지 않고 통과) 이 방법도 듣지 않는다. `/healthz`의 `redis`를 먼저 본다. Redis가 몇 분 넘게 응답하지 않으면 디스코드로 경보가 온다.
 
 ## 약관·처리방침 바꾸기
 
@@ -251,9 +273,37 @@ sudo install -m 755 -o root -g root deploy/deploy.sh deploy/backup.sh /opt/music
 4. 이메일 인증 → 새 편지 알림 메일, 카카오 연결 → 나에게 보내기 알림. 카카오 알림의 버튼을 눌러 서비스 화면이 열리는지 본다(열리지 않으면 세션 0의 3번 Web 사이트 도메인 등록).
 5. 알림 메일을 Gmail과 네이버 메일 두 곳에서 받아, 받은편지함에 들어왔는지(스팸함이 아닌지), 보낸 사람이 "Music Letter"로 보이는지, 답장하면 문의 메일(`ML_CONTACT_EMAIL`)로 가는지 본다.
 6. 박스 링크를 인스타그램 DM·스레드·카카오톡에 붙여 미리보기 카드가 뜨는지 본다. 카카오톡에 시험 때의 옛 미리보기가 남아 있으면 developers.kakao.com의 [도구] → [공유 디버거]에 주소를 넣고 캐시를 지운다.
-7. 편지 공개 → 박스 페이지·스토리 카드 저장, 공개 신고 → 디스코드 알림 → 관리 화면 조치 → 신고자 결과 메일.
+7. 편지 공개 → 박스 페이지·스토리 카드 저장, 다른 회원으로 공개 신고 → 디스코드 알림 → 관리 화면 조치 → 신고자 결과 메일(신고한 회원이 알림용 이메일을 인증해 두어야 온다).
 8. 관리 화면 대시보드의 쿼터·메일 예산·잡 마지막 성공 시각.
-9. 시험으로 만든 박스·편지·계정을 지운다(화면에서 박스 삭제, 탈퇴). 2주 지표에 남는 시험 기록을 어떻게 뺄지는 따로 정한다.
+9. 카카오 시험 계정으로 가입 → 탈퇴한 뒤, 카카오 계정의 [연결된 서비스 관리]에서 Music Letter 가 사라졌는지 본다. 카카오 알림을 해제했을 때는 동의 항목에서 카카오톡 메시지 전송이 빠졌는지 본다.
+10. 시험 데이터 정리. 화면에서 시험 박스를 지우고 시험 계정은 탈퇴한 뒤, `sudo mysql musicletter` 한 세션에서 차례로 실행한다(임시 표는 세션이 끝나면 사라진다). 관리자 계정은 남기므로 '수신자 7일 재방문' 분모에 1명 남는다.
+
+    ```sql
+    -- 1) 시험 박스 찾기. 화면에서 지운 박스는 status = DELETED 로 남는다.
+    SELECT id, slug, title, status, created_at FROM music_box ORDER BY id;
+    -- 2) 대상 담기. 박스 id는 1의 결과로 바꾼다(DELETED 가 아닌 박스는 들어가지 않는다).
+    CREATE TEMPORARY TABLE test_box (id BIGINT UNSIGNED PRIMARY KEY);
+    INSERT INTO test_box SELECT id FROM music_box WHERE status = 'DELETED' AND id IN (11, 12);
+    CREATE TEMPORARY TABLE test_member (id BIGINT UNSIGNED PRIMARY KEY);
+    INSERT INTO test_member SELECT DISTINCT e.member_id FROM event_log e LEFT JOIN member m ON m.id = e.member_id WHERE e.member_id IS NOT NULL AND m.id IS NULL;
+    CREATE TEMPORARY TABLE test_actor (h CHAR(64) PRIMARY KEY);
+    INSERT INTO test_actor SELECT DISTINCT actor_hash FROM event_log WHERE actor_hash IS NOT NULL AND box_id IN (SELECT id FROM test_box);
+    -- 3) 건수 확인. 마지막 줄(type NULL)이 합계다.
+    SELECT type, COUNT(*) AS n FROM event_log WHERE box_id IN (SELECT id FROM test_box) OR member_id IN (SELECT id FROM test_member) OR (box_id IS NULL AND actor_hash IN (SELECT h FROM test_actor)) GROUP BY type WITH ROLLUP;
+    SELECT COUNT(*) FROM letter WHERE box_id IN (SELECT id FROM test_box);
+    SELECT COUNT(*) FROM report WHERE box_id IN (SELECT id FROM test_box);
+    -- 4) 지우기. 각 DELETE 의 "rows affected"가 3의 건수와 같으면 COMMIT, 다르면 ROLLBACK.
+    START TRANSACTION;
+    DELETE FROM event_log WHERE box_id IN (SELECT id FROM test_box) OR member_id IN (SELECT id FROM test_member) OR (box_id IS NULL AND actor_hash IN (SELECT h FROM test_actor));
+    DELETE FROM report WHERE box_id IN (SELECT id FROM test_box);
+    DELETE FROM music_box WHERE id IN (SELECT id FROM test_box);  -- 편지·알림 구독은 FK CASCADE로 함께 지워진다
+    COMMIT;
+    -- 5) 날짜별 기록: 출시 전 날짜의 행을 지운다.
+    SELECT metric_date, box_views, letters_sent, boxes_created, reports_created FROM daily_metrics ORDER BY metric_date;
+    DELETE FROM daily_metrics WHERE metric_date < '<출시일 YYYY-MM-DD, KST>';
+    ```
+
+    지우는 범위는 탈퇴한 계정의 기록, 시험 박스에 남은 기록, 그 박스에 편지를 보낸 브라우저의 검색·링크 기록(박스 없는 것만)이다. 2주 신호는 `event_log`·`music_box`에서 바로 세므로 지우는 즉시 맞는다. 출시 뒤 날짜에 시험 기록이 섞였다면 관리 화면 잡 목록에서 '일일 집계'를 실행한다(어제까지 3일을 다시 센다).
 
 ## 인앱 브라우저 실기기 점검
 
