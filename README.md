@@ -250,6 +250,33 @@ Google Drive 사본으로 되돌리는 절차다. 출시 전에 로컬 Docker My
 - 관리자 계정은 세션 0의 10번(`ML_ADMIN_PROVIDER_IDS`), 콜백 등록은 12번이다. 권한은 로그인할 때 붙으므로 값을 바꾸면 다시 로그인한다.
 - 로그인이 `/login?error`로 끝나면 제공자 콘솔에 localhost 콜백이 등록돼 있는지, 브라우저 주소가 `127.0.0.1`이 아니라 `localhost`인지 본다.
 
+## 관측과 경보
+
+메트릭·로그는 서버의 Grafana Alloy(`deploy/alloy/config.alloy`)가 모아 Grafana Cloud(무료 플랜)로 보낸다. 서버에 Prometheus·Loki·Grafana 를 띄우지 않는 이유는 메모리(앱 1G + MySQL + Redis)와, 서버가 통째로 꺼진 것을 바깥에서 봐야 하기 때문이다(아래 "수집 끊김"). 보내는 곳은 `/etc/alloy/secrets.env` 의 주소·키뿐이라 다른 Prometheus·Loki 로 바꿔도 설정은 그대로다.
+
+- 모으는 것: 두 슬롯의 `/actuator/prometheus`(127.0.0.1:9083·9084, 15초, 라벨 `slot=blue|green`), 서버 CPU·메모리·디스크·부하·네트워크, `/var/log/musicletter/{app,access,admin}.log`, 저널(`musicletter@*`·nginx·alloy). 쉬는 슬롯의 `up=0` 은 정상이고 대시보드·경보는 두 슬롯을 합쳐(max/sum) 본다.
+- 로그 라벨은 `file`, `level`(app.log), `method`·`status`(access.log), `unit`·`level`(저널)뿐이다. uri·요청 ID 는 줄 안에서 `|= "..."` 로 찾는다. IP 원값은 애초에 파일에 없다.
+- 시리즈 수(무료 한도 1만): 지연 히스토그램은 SLO 버킷(50ms~5s, `application.yml`)만 내고 `*_created` 는 버린다. 서버 지표는 수집기 9개만 켠다. 앱의 `job` 태그(잡 이름)는 Prometheus 의 `job` 과 겹쳐 `exported_job` 으로 온다. 잡 마지막 성공 시각은 재시작·슬롯 교체 뒤에도 Redis(`ml:job:last:*`)에서 복원해 게이지가 비지 않는다.
+
+가입과 키:
+
+1. grafana.com 에서 무료 계정과 스택을 만든다.
+2. 스택 포털의 Prometheus 와 Loki 의 Details 에서 URL 과 User/Instance ID 를, Access Policies 에서 `metrics:write` + `logs:write` 토큰을 만든다.
+3. `deploy/alloy/secrets.env.example` 을 서버의 `/etc/alloy/secrets.env`(root:alloy, 640)로 복사해 채운다. Alloy 설치, 유닛의 `EnvironmentFile` 드롭인, `alloy` 사용자의 `musicletter`·`systemd-journal` 그룹은 Ansible 이 한다("서버 준비"). 설정을 바꿨으면 `sudo systemctl reload alloy`, 비밀값을 바꿨으면 `restart`.
+4. 서버에서 `journalctl -u alloy -n 50` 에 remote write 오류가 없고, Grafana 의 Explore 에서 `up{job="musicletter"}` 와 `{app="musicletter"}` 가 보이면 된다.
+
+대시보드·경보 올리기(이 PC 에서, python3 + PyYAML 필요: `pip install pyyaml`):
+
+```bash
+GRAFANA_URL=https://<스택>.grafana.net GRAFANA_TOKEN=<서비스 계정 토큰> GRAFANA_DISCORD_WEBHOOK_URL=<디스코드 웹훅> deploy/grafana/apply.sh
+```
+
+- 서비스 계정 토큰: Administration → Service accounts, 역할 Admin(경보 프로비저닝·폴더 생성 권한). 토큰과 웹훅은 환경 변수로만 주고 어디에도 적지 않는다. 웹훅은 처음 한 번(또는 바꿀 때)만 준다. `--dry-run` 이면 보내지 않고 내용만 보여 준다.
+- 올리는 것: 폴더 "Music Letter", 대시보드 `deploy/grafana/dashboards/musicletter.json`(uid `musicletter`, 덮어쓰기), 연락처 `musicletter-discord`, 경보 규칙 `deploy/grafana/alerts/musicletter.yaml`(그룹 단위로 통째로 바꾼다. 화면에서 고친 규칙은 다음 실행 때 파일 내용으로 돌아간다).
+- Grafana 경보는 앱이 스스로 알릴 수 없는 것만 맡는다: 앱 다운(두 슬롯 모두 `up=0`, 2분), **수집 끊김**(메트릭이 5분 넘게 안 오면 "데이터 없음" 을 경보로 본다. 서버·네트워크·alloy 가 죽어도 Grafana Cloud 쪽에서 평가하므로 울린다. 마지막 표본 뒤 10분쯤. 바깥에서 보는 가동 확인을 대신한다), 5xx 2%(5분), p95 2초(10분), DB 풀 대기(5분), 아웃박스 실패 증가, 잡 미실행(날마다 도는 잡 26시간·분 단위 잡 30분), 디스크 85%, 사용 가능 메모리 10%. 신고·배치 잡 실패·발신 한도·설정 문제는 전처럼 앱이 디스코드로 직접 보낸다(`ML_DISCORD_WEBHOOK_URL`). 두 알림을 같은 채널로 받아도 된다.
+- 서버를 끄거나 alloy 를 멈추는 작업이면 "수집 끊김" 이 울린다. 알고 하는 일이면 Alerting → Silences 로 그 시간을 막는다.
+- 파일 검사: `ObservabilityFilesTest`가 대시보드의 `ml_*` 메트릭이 코드에 있는지, Alloy 설정이 포트·로그 경로를 앱 설정과 같게 쓰는지, 경보 YAML 의 uid 가 겹치지 않는지 본다. Alloy 문법은 `docker run --rm -v "<deploy/alloy 절대 경로>:/c" -e GCLOUD_HOSTED_METRICS_URL=x -e GCLOUD_HOSTED_METRICS_ID=x -e GCLOUD_HOSTED_LOGS_URL=x -e GCLOUD_HOSTED_LOGS_ID=x -e GCLOUD_RW_API_KEY=x grafana/alloy:latest validate /c/config.alloy` 로 본다.
+
 ## 긴급 정지
 
 괴롭힘·스팸 편지가 몰릴 때 보내기를 모두 막는다.
@@ -307,6 +334,8 @@ Google Drive 사본으로 되돌리는 절차다. 출시 전에 로컬 Docker My
     ```
 
     지우는 범위는 탈퇴한 계정의 기록, 시험 박스에 남은 기록, 그 박스에 편지를 보낸 브라우저의 검색·링크 기록(박스 없는 것만)이다. 2주 신호는 `event_log`·`music_box`에서 바로 세므로 지우는 즉시 맞는다. 출시 뒤 날짜에 시험 기록이 섞였다면 관리 화면 잡 목록에서 '일일 집계'를 실행한다(어제까지 3일을 다시 센다).
+11. Grafana 대시보드 "Music Letter": "활성 슬롯" 에 새 슬롯만 UP 이고 "가동 시간" 이 0 부터 다시 센다. "잡 마지막 성공" 이 재시작 뒤에도 비어 있지 않다(Redis 에서 복원). 로그 패널(app.log·접속 로그·저널)에 배포 뒤 줄이 들어온다.
+12. Alerting → Alert rules 에서 "앱 다운"·"수집 끊김" 이 Normal 이고, 배포 중 울린 것이 있으면 풀렸는지 본다.
 
 ## 인앱 브라우저 실기기 점검
 
