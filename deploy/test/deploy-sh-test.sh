@@ -215,7 +215,11 @@ expect_before() {
   if [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]; then ok; else bad "'$1'(${a:-없음}) 이 '$2'(${b:-없음}) 보다 먼저여야 한다"; fi
 }
 release_count() { ls "$APP/releases" | grep -c '\.jar$' || true; }
+has_release() { ls "$APP/releases"/*-"$1".jar >/dev/null 2>&1; }
 has_failed_release() { ls "$APP/releases"/*-"$1".jar.failed >/dev/null 2>&1; }
+expect_no_release() {
+  if has_release "$2"; then bad "$1"; else ok; fi
+}
 
 echo "# 1. 첫 배포: 업스트림 파일이 없으면 blue 로 가고 끌 옛 슬롯은 없다"
 fresh_root
@@ -315,6 +319,18 @@ expect_eq "CURRENT 는 되돌린 판" "$(cat "$APP/releases/CURRENT")" "$(cat "$
 expect "되돌린 판은 .failed" has_failed_release bbbbbbb
 expect_eq "green 슬롯 jar 는 그대로(다시 앞으로 갈 수 있다)" "$(jar_commit "$APP/slots/green/musicletter.jar")" bbbbbbb
 
+echo "# 6b. 다시 rollback 하면 앞으로(green) 돌아가고 그 판은 .failed 에서 정상 목록으로 돌아온다"
+run rollback
+expect_eq "종료 코드" "$RC" 0
+expect_out "^ROLLBACK OK: green"
+expect_eq "업스트림" "$(cat "$UPSTREAM")" "server 127.0.0.1:8084;"
+expect "green 이 떠 있다" test -e "$STUB/running-green"
+expect "blue 는 꺼졌다" test ! -e "$STUB/running-blue"
+expect "bbbbbbb 판이 정상 목록에 돌아온다" has_release bbbbbbb
+expect "aaaaaaa 판은 .failed" has_failed_release aaaaaaa
+expect_eq "CURRENT" "$(cat "$APP/releases/CURRENT")" "$(cat "$APP/slots/green/RELEASE")"
+expect "CURRENT 가 가리키는 판이 있다" test -e "$APP/releases/$(cat "$APP/releases/CURRENT")"
+
 echo "# 7. 세 번 더 배포하면 releases 는 최근 3개만 남고 두 슬롯의 판은 지우지 않는다"
 for c in eeeeeee fffffff 1111111; do
   make_jar "$c"
@@ -322,10 +338,12 @@ for c in eeeeeee fffffff 1111111; do
   expect_eq "$c 배포 종료 코드" "$RC" 0
 done
 expect_eq "releases 수" "$(release_count)" 3
-expect "가장 오래된 판(aaaaaaa)은 지워진다" test -z "$(ls "$APP/releases" | grep aaaaaaa || true)"
-expect_eq "green 슬롯 jar" "$(jar_commit "$APP/slots/green/musicletter.jar")" 1111111
-expect_eq "blue 슬롯 jar" "$(jar_commit "$APP/slots/blue/musicletter.jar")" fffffff
-expect_eq "업스트림" "$(cat "$UPSTREAM")" "server 127.0.0.1:8084;"
+expect_no_release "가장 오래된 판(bbbbbbb)은 지워진다" bbbbbbb
+expect "두 슬롯의 판은 남는다" has_release fffffff
+expect "두 슬롯의 판은 남는다(2)" has_release 1111111
+expect_eq "blue 슬롯 jar" "$(jar_commit "$APP/slots/blue/musicletter.jar")" 1111111
+expect_eq "green 슬롯 jar" "$(jar_commit "$APP/slots/green/musicletter.jar")" fffffff
+expect_eq "업스트림" "$(cat "$UPSTREAM")" "server 127.0.0.1:8083;"
 
 echo "# 8. 동시 실행: 잠금을 잡은 배포가 끝날 때까지 두 번째는 거절된다"
 make_jar 2222222
@@ -345,7 +363,7 @@ rm -f "$STUB/hold"
 RC=0
 wait "$bg" || RC=$?
 expect_eq "첫 배포 종료 코드" "$RC" 0
-expect "첫 배포는 끝까지 간다" grep -q "^DEPLOY OK 2222222 on blue" "$WORK/out-bg"
+expect "첫 배포는 끝까지 간다" grep -q "^DEPLOY OK 2222222 on green" "$WORK/out-bg"
 
 echo "# 9. 배포 직전 덤프 실패: 아무것도 바꾸지 않는다"
 touch "$STUB/backup-fail"

@@ -343,6 +343,10 @@ manual_rollback() {
   echo "rolling back from $active ($from) to $target ($to)" >&2
   if activate "$target" "$active"; then
     if [ "$to" != unknown ]; then
+      # 되돌린 뒤 다시 앞으로 온 경우: .failed 로 두었던 판을 정상 목록으로 되돌린다.
+      if [ ! -f "$RELEASES/$to" ] && [ -f "$RELEASES/$to.failed" ]; then
+        mv -f "$RELEASES/$to.failed" "$RELEASES/$to"
+      fi
       echo "$to" > "$CURRENT"
     fi
     if [ "$from" != unknown ]; then
