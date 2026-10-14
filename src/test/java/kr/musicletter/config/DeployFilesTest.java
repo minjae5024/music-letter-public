@@ -19,7 +19,8 @@ import org.springframework.boot.convert.DurationStyle;
 import org.springframework.core.io.FileSystemResource;
 
 /**
- * 배포 파일(systemd 유닛·.gitattributes·워크플로)이 앱 설정과 어긋나지 않는지 본다.
+ * 배포 파일(systemd 유닛 템플릿·슬롯 env·nginx·cloudflared·deploy.sh·.gitattributes·워크플로)이 앱 설정과 어긋나지 않는지 본다.
+ * deploy.sh 의 동작 자체는 bash 로 deploy/test/deploy-sh-test.sh 가 본다(Gradle 은 돌리지 않는다). 여기서는 본문만 정적으로 본다.
  * Gradle 은 프로젝트 폴더에서 테스트를 돌린다.
  */
 class DeployFilesTest {
@@ -27,14 +28,16 @@ class DeployFilesTest {
     /** README "JVM 메모리 확인"의 로컬 실측(카드 88장 렌더 뒤 힙 밖 약 365MB)에 여유를 조금 더한 값. */
     private static final long MEASURED_OFF_HEAP_MB = 370;
 
+    private static final String UNIT = "deploy/musicletter@.service";
+
     private static String read(String path) throws IOException {
         return Files.readString(Path.of(path), StandardCharsets.UTF_8);
     }
 
-    /** 유닛 파일의 키=값(주석 제외, 같은 키는 마지막 값). */
-    private static Map<String, String> unit() throws IOException {
+    /** 키=값 파일(유닛·env)의 값(주석 제외, 같은 키는 마지막 값). */
+    private static Map<String, String> keyValues(String path) throws IOException {
         Map<String, String> out = new LinkedHashMap<>();
-        for (String line : read("deploy/musicletter.service").split("\n")) {
+        for (String line : read(path).split("\n")) {
             int eq = line.indexOf('=');
             if (!line.startsWith("#") && eq > 0) {
                 out.put(line.substring(0, eq).strip(), line.substring(eq + 1).strip());
@@ -56,13 +59,20 @@ class DeployFilesTest {
         return m.group(2).equalsIgnoreCase("g") ? n * 1024 : n;
     }
 
+    /** bash 스크립트에서 "이름() {" 로 시작해 들여쓰기 없는 "}" 로 끝나는 함수 본문. */
+    private static String function(String script, String name) {
+        Matcher m = Pattern.compile("(?ms)^" + Pattern.quote(name) + "\\(\\) \\{$(.*?)^\\}$").matcher(script);
+        assertThat(m.find()).as("function " + name).isTrue();
+        return m.group(1);
+    }
+
     @Test
     void 앱의_종료_단계가_systemd_대기_시간_안에_끝난다() throws IOException {
         Properties app = appYaml();
         Duration web = DurationStyle.detectAndParse(app.getProperty("spring.lifecycle.timeout-per-shutdown-phase"));
         Duration jobs = DurationStyle.detectAndParse(
                 app.getProperty("spring.task.scheduling.shutdown.await-termination-period"));
-        long stop = Long.parseLong(unit().get("TimeoutStopSec"));
+        long stop = Long.parseLong(keyValues(UNIT).get("TimeoutStopSec"));
 
         assertThat(app.getProperty("spring.task.scheduling.shutdown.await-termination")).isEqualTo("true");
         // 넘으면 SIGKILL 로 끝나 Redis 잡 락이 TTL 동안 남는다.
@@ -71,7 +81,7 @@ class DeployFilesTest {
 
     @Test
     void JVM_힙과_실측_힙_밖_메모리가_MemoryMax_안에_들어간다() throws IOException {
-        Map<String, String> unit = unit();
+        Map<String, String> unit = keyValues(UNIT);
         String exec = unit.get("ExecStart");
 
         assertThat(exec).contains("-XX:+ExitOnOutOfMemoryError", "-XX:MaxMetaspaceSize=", "-XX:MaxDirectMemorySize=");
@@ -82,15 +92,97 @@ class DeployFilesTest {
     }
 
     @Test
+    void 유닛_템플릿은_공통_env_다음에_슬롯_env_를_읽고_슬롯_폴더의_jar_를_띄운다() throws IOException {
+        String unit = read(UNIT);
+        // 뒤 파일이 이기므로 슬롯 파일이 포트를 정한다.
+        assertThat(unit.indexOf("EnvironmentFile=/etc/musicletter.env\n")).isNotNegative()
+                .isLessThan(unit.indexOf("EnvironmentFile=/etc/musicletter/%i.env\n"));
+        assertThat(keyValues(UNIT).get("ExecStart")).contains("-jar /opt/musicletter/slots/%i/musicletter.jar");
+        assertThat(keyValues(UNIT)).containsEntry("WorkingDirectory", "/opt/musicletter")
+                .containsEntry("ReadWritePaths", "/var/lib/musicletter /var/log/musicletter");
+
+        Map<String, String> blue = keyValues("deploy/slots/blue.env");
+        Map<String, String> green = keyValues("deploy/slots/green.env");
+        assertThat(blue).containsEntry("ML_PORT", "8083").containsEntry("ML_MANAGEMENT_PORT", "9083");
+        assertThat(green).containsEntry("ML_PORT", "8084").containsEntry("ML_MANAGEMENT_PORT", "9084");
+        // 앱은 같은 이름의 환경 변수로 포트를 정한다.
+        Properties app = appYaml();
+        assertThat(app.getProperty("server.port")).isEqualTo("${ML_PORT:8083}");
+        assertThat(app.getProperty("management.server.port")).isEqualTo("${ML_MANAGEMENT_PORT:9083}");
+        // 공통 env 예시는 포트를 두지 않고(슬롯 파일이 정한다), 슬롯 env 는 *.env 무시 규칙에서 빠져 올라간다.
+        assertThat(read("deploy/musicletter.env.example")).doesNotContainPattern("(?m)^ML_PORT=")
+                .doesNotContainPattern("(?m)^ML_MANAGEMENT_PORT=");
+        assertThat(read(".gitignore")).containsPattern("(?m)^!deploy/slots/\\*\\.env$");
+    }
+
+    @Test
+    void nginx_는_8080에서_업스트림_파일로_슬롯을_고르고_cloudflared_는_nginx_로_보낸다() throws IOException {
+        String nginx = read("deploy/nginx/musicletter.conf");
+        assertThat(nginx).contains("listen 127.0.0.1:8080;", "include /etc/nginx/musicletter-upstream.conf;",
+                "proxy_pass http://musicletter;", "proxy_http_version 1.1;",
+                // 포트까지 그대로 넘겨야 OAuth 콜백 주소(localhost:8083)가 맞는다.
+                "proxy_set_header Host $http_host;",
+                "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+                "proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;",
+                "client_max_body_size 1m;",
+                // IP 원값은 앱이 해시로만 남긴다. nginx 접속 로그는 끈다.
+                "access_log off;");
+        // 슬롯 포트는 업스트림 파일에만 있고(deploy.sh 가 바꾼다), TLS 는 Cloudflare 가 맡는다.
+        assertThat(nginx).doesNotContainPattern("(?m)^\\s*server\\s+127\\.0\\.0\\.1:").doesNotContain("ssl", "443");
+        // 간단한 문법 검사: 중괄호 짝, 지시문 줄은 ; 또는 { } 로 끝난다.
+        assertThat(nginx.chars().filter(c -> c == '{').count()).isEqualTo(nginx.chars().filter(c -> c == '}').count());
+        for (String line : nginx.split("\n")) {
+            String s = line.strip();
+            if (!s.isEmpty() && !s.startsWith("#")) {
+                assertThat(s).as(line).matches(".*[;{]$|\\}");
+            }
+        }
+
+        String ingress = read("deploy/cloudflared-ingress.yml");
+        assertThat(ingress).contains("service: http://localhost:8080").doesNotContain("localhost:8083")
+                .containsPattern("path: \\^/\\(admin\\|api/admin\\|actuator\\)");
+    }
+
+    @Test
+    void 배포_스크립트는_헬스를_본_뒤_업스트림을_바꾸고_nginx_검사_뒤_reload_하며_옛_슬롯은_그_뒤에_끈다() throws IOException {
+        String deploy = read("deploy/deploy.sh");
+
+        String activate = function(deploy, "activate");
+        assertThat(activate.indexOf("wait_healthy")).isNotNegative().isLessThan(activate.indexOf("switch_upstream"));
+        assertThat(activate.indexOf("switch_upstream")).isLessThan(activate.indexOf("systemctl stop \"musicletter@$old\""));
+        String switching = function(deploy, "switch_upstream");
+        assertThat(switching.indexOf("nginx -t")).isNotNegative().isLessThan(switching.indexOf("nginx -s reload"));
+        // 배포는 덤프 → 설치 → activate 순서다.
+        String deployNew = function(deploy, "deploy_new");
+        assertThat(deployNew.indexOf("backup.sh\" pre-deploy")).isNotNegative()
+                .isLessThan(deployNew.indexOf("stage_jar"));
+        assertThat(deployNew.indexOf("stage_jar")).isLessThan(deployNew.indexOf("activate "));
+
+        // if·|| 안에서 부른 함수에서는 bash 가 set -e 를 끄므로, set -e 는 맨 위 한 번뿐이고 함수는 반환값으로 올린다.
+        assertThat(deploy.lines().filter(l -> l.strip().startsWith("set -e")).toList())
+                .containsExactly("set -euo pipefail");
+        // 슬롯 포트는 유닛 템플릿과 같은 파일(/etc/musicletter/<슬롯>.env)에서 읽는다.
+        assertThat(deploy).contains("SLOT_ENV_DIR=\"$ROOT/etc/musicletter\"", "slot_env blue ML_PORT",
+                "slot_env green ML_PORT", "UPSTREAM=\"$ROOT/etc/nginx/musicletter-upstream.conf\"");
+        assertThat(deploy).contains("flock -n", "DEPLOY OK", "DEPLOY FAILED", "ROLLBACK OK", "ROLLBACK FAILED",
+                "export LC_ALL=C");
+        // bash 테스트가 바꾸는 줄.
+        assertThat(deploy).containsPattern("(?m)^ROOT=$");
+        assertThat(read("deploy/test/deploy-sh-test.sh")).contains("s#^ROOT=\\$#ROOT=$ROOT#");
+    }
+
+    @Test
     void 리눅스에서_도는_파일은_LF로_고정하고_워크플로는_bash로_gradlew를_부른다() throws IOException {
         String attributes = read(".gitattributes");
         assertThat(attributes).containsPattern("(?m)^/gradlew\\s+text eol=lf$")
                 .containsPattern("(?m)^\\*\\.sh\\s+text eol=lf$")
                 .containsPattern("(?m)^deploy/\\*\\*\\s+text eol=lf$");
-        for (String file : List.of("gradlew", "deploy/deploy.sh", "deploy/backup.sh", "deploy/musicletter.service",
-                "deploy/musicletter.env.example", "deploy/backup.env.example")) {
+        for (String file : List.of("gradlew", "deploy/deploy.sh", "deploy/backup.sh", "deploy/test/deploy-sh-test.sh",
+                UNIT, "deploy/slots/blue.env", "deploy/slots/green.env", "deploy/nginx/musicletter.conf",
+                "deploy/cloudflared-ingress.yml", "deploy/musicletter.env.example", "deploy/backup.env.example")) {
             assertThat(read(file)).as(file).doesNotContain("\r");
         }
+        assertThat(Files.exists(Path.of("deploy/musicletter.service"))).as("옛 단일 유닛은 템플릿으로 바뀌었다").isFalse();
         for (String workflow : List.of(".github/workflows/ci.yml", ".github/workflows/deploy.yml")) {
             String text = read(workflow);
             assertThat(text).as(workflow).contains("run: bash ./gradlew ").doesNotContain("run: ./gradlew");

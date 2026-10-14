@@ -1,16 +1,19 @@
 [Unit]
-Description=Music Letter
+Description=Music Letter (%i slot)
 After=network-online.target mysql.service redis-server.service
 Wants=network-online.target
 
 [Service]
 User=musicletter
 Group=musicletter
+# 공통 값 다음에 슬롯 값(/etc/musicletter/blue.env·green.env: ML_PORT, ML_MANAGEMENT_PORT)을 읽는다. 뒤 파일이 이긴다.
+# deploy.sh 도 같은 슬롯 파일에서 포트를 읽어 헬스를 보고 nginx 업스트림을 바꾼다.
 EnvironmentFile=/etc/musicletter.env
+EnvironmentFile=/etc/musicletter/%i.env
 WorkingDirectory=/opt/musicletter
 # 힙 밖 상한(메타스페이스·다이렉트 버퍼)을 두고, 힙이 모자라면 반쯤 산 채 남지 않게 끝낸다(Restart 로 다시 뜬다).
 # 실측 절차는 README "JVM 메모리 확인".
-ExecStart=/usr/bin/java -Xmx512m -XX:MaxMetaspaceSize=256m -XX:MaxDirectMemorySize=64m -XX:+ExitOnOutOfMemoryError -XX:+UseG1GC -Duser.timezone=UTC -Dfile.encoding=UTF-8 -jar /opt/musicletter/musicletter.jar --spring.profiles.active=prod
+ExecStart=/usr/bin/java -Xmx512m -XX:MaxMetaspaceSize=256m -XX:MaxDirectMemorySize=64m -XX:+ExitOnOutOfMemoryError -XX:+UseG1GC -Duser.timezone=UTC -Dfile.encoding=UTF-8 -jar /opt/musicletter/slots/%i/musicletter.jar --spring.profiles.active=prod
 SuccessExitStatus=143
 Restart=on-failure
 RestartSec=5
@@ -22,6 +25,7 @@ ProtectHome=yes
 PrivateTmp=yes
 ReadWritePaths=/var/lib/musicletter /var/log/musicletter
 # 힙 512MB + 힙 밖 약 370MB(로컬 실측: 카드 88장 렌더 뒤 NMT 기준, README "JVM 메모리 확인")라 768M 로는 SIGKILL 위험.
+# 인스턴스마다 1G 다. 배포로 슬롯을 바꾸는 1분쯤은 둘이 함께 떠서 2G 까지 쓴다.
 MemoryMax=1G
 StandardOutput=journal
 StandardError=journal
