@@ -123,50 +123,39 @@ DB 스키마는 `src/main/resources/db/migration/` 의 V1~V7 이다. V1 은 처�
 12. **관리자 로그인 콜백**: 관리자로 쓸 계정의 제공자 콘솔에 `http://localhost:8083/login/oauth2/code/<kakao|google|naver>`를 3~5번의 공개 도메인 콜백과 함께 추가로 등록한다. 관리 화면은 SSH 터널의 localhost에서만 로그인되고, 이 주소가 등록돼 있지 않으면 제공자가 로그인을 거절한다.
 13. **Turnstile(봇 확인)**: Cloudflare 대시보드 → Turnstile에서 위젯을 만든다(호스트 이름은 서비스 도메인, 모드 Managed). 사이트 키·비밀 키를 `ML_TURNSTILE_SITE_KEY`·`ML_TURNSTILE_SECRET_KEY`에 넣는다. 비워 두면 봇 확인 없이 돌고 기동 로그에 경고만 남는다. 켜기 전에 카카오톡(안드로이드·iOS)·인스타그램 앱 안 브라우저에서 처음 보내기를 해 위젯이 뜨고 → 저절로 다시 보내지고 → 완료 화면이 나오는지, 같은 브라우저의 두 번째 보내기는 묻지 않는지, 실패하면 '브라우저로 열기' 안내가 나오는지 본다. 문제가 있으면 키를 비우고 재시작한다. 로컬 시험은 Cloudflare 공개 시험 키(`application-local.yml` 주석)로 한다.
 
-## 서버 준비(홈서버, 본인 터미널에서)
+## 서버 준비(홈서버)
 
-```bash
-sudo useradd --system --home /opt/musicletter --shell /usr/sbin/nologin musicletter
-```
+서버 구성은 코드다(`deploy/ansible/`). 이 PC 에서 Tailscale SSH 로 플레이북을 돌리면 README 에 손으로 적혀 있던 설치 절차가 그대로 적용되고, 두 번째 실행은 바뀌는 것이 없어야 한다(멱등). 서버를 새로 깔거나 `deploy/`의 스크립트·유닛·nginx·Alloy 설정이 바뀐 판을 올릴 때도 같은 명령이다.
 
-```bash
-sudo install -d -o root -g root -m 755 /opt/musicletter
-```
+플레이북이 하는 일: 서비스 계정 `musicletter`·배포 사용자(공개 키), `/opt/musicletter`·`incoming`·`slots`·`releases`·`/var/lib`·`/var/log` 디렉터리와 권한, `deploy.sh`·`backup.sh`·sudoers(`visudo -cf` 검사), Java 21·fontconfig, MySQL 스키마·사용자(권한은 `db-init.sql`과 같음), Redis ACL 사용자(`ml:*` 키만, `ACL SAVE`/`CONFIG REWRITE`로 보존), systemd 템플릿 `musicletter@.service`와 슬롯 env(`/etc/musicletter/{blue,green}.env`), nginx(사이트·업스트림 첫 값 `8083`·기본 사이트 끔), cloudflared `config.yml` ingress 맨 위의 Music Letter 블록(`cloudflared tunnel ingress validate` 뒤 재시작), 백업 패키지(age·rclone)·`/var/backups/musicletter`·root crontab(`30 3 * * *`), Grafana Alloy(apt 키 지문 확인 → 저장소 → 패키지 → 설정 문법 검사 → `secrets.env` 드롭인 → `musicletter`·`systemd-journal` 그룹 → 서비스), 이 PC 에 검토한 금칙어 초안이 있으면 복사. 세 env 파일(`/etc/musicletter.env`, `/etc/musicletter-backup.env`, `/etc/alloy/secrets.env`)은 **없을 때만 예시를 복사**하고 값은 건드리지 않는다. `musicletter@blue`는 enable 만 하고 띄우지 않는다(jar 가 없다. 첫 배포가 띄운다).
 
-```bash
-sudo install -d -o <배포 사용자> -g musicletter -m 750 /opt/musicletter/incoming
-```
+1. 이 PC 준비(WSL Ubuntu 권장): `pipx install ansible`(또는 `pip install ansible`), `cd deploy/ansible && ansible-galaxy collection install -r requirements.yml`. Windows 에서 Ansible 은 WSL 이나 Docker 안에서만 돈다. Docker 로 돌리면 컨테이너에서 서버의 Tailscale 주소에 닿아야 한다(확인하지 않았다. WSL 을 쓴다).
+2. 인벤토리: `cp inventory.example.yml inventory.yml` 뒤 서버의 Tailscale IP(또는 MagicDNS 이름)와 sudo 가 되는 본인 계정을 넣는다. 이 파일은 저장소에 올라가지 않는다.
+3. 비밀값: `cp vault.example.yml group_vars/all/vault.yml` → DB·Redis 비밀번호를 채운다(`openssl rand -base64 24`) → `ansible-vault encrypt group_vars/all/vault.yml`. 같은 값을 뒤에서 `/etc/musicletter.env`의 `ML_DB_PASSWORD`·`ML_REDIS_PASSWORD`에 넣는다. 고칠 때는 `ansible-vault edit`.
+4. `group_vars/all/main.yml`에서 `ml_domain`(서비스 도메인), `ml_deploy_user`(GitHub Secrets 의 `DEPLOY_USER`와 같게), `ml_deploy_pubkey`(배포 키의 공개 키 한 줄)를 채운다. Redis 의 `default` 사용자에 비밀번호가 있으면 vault 의 `vault_ml_redis_admin_password`도.
+5. 실행(두 번째 실행은 `changed=0` 이어야 한다. 한 영역만: `--tags nginx` 등 `common app db redis nginx cloudflared backup observability`):
 
-```bash
-sudo install -d -o musicletter -g musicletter -m 750 /var/lib/musicletter /var/log/musicletter
-```
+   ```bash
+   ansible-playbook site.yml --ask-vault-pass -K
+   ```
 
-```bash
-sudo install -m 755 -o root -g root deploy/deploy.sh deploy/backup.sh /opt/musicletter/
-```
+6. 서버에서 세 env 파일을 채운다: `/etc/musicletter.env`(세션 0 의 값. `ML_REDIS_DB`는 다른 서비스가 쓰지 않는 번호를 `redis-cli INFO keyspace`로 확인, 기본 2), `/etc/musicletter-backup.env`, `/etc/alloy/secrets.env`("관측과 경보"). 채운 뒤 `sudo systemctl restart alloy`. 앱은 첫 배포 때 뜬다.
+7. 첫 배포는 Actions `Deploy`를 수동 실행하거나 main 에 머지한다. 배포가 끝나면 "배포 뒤 확인".
 
-- DB: `deploy/db-init.sql`의 비밀번호를 바꾼 사본으로 `sudo mysql < 사본` 실행. 스키마는 앱이 Flyway로 만든다.
-- Redis: 다른 서비스가 쓰지 않는 DB 번호를 `redis-cli INFO keyspace`로 확인해 `ML_REDIS_DB`에 넣는다(기본 2).
-- Redis 전용 사용자: `ml:*` 키만 쓸 수 있는 ACL 사용자를 만들고 `ML_REDIS_USER`·`ML_REDIS_PASSWORD`에 넣는다. 세션(`ml:sess:*`)은 JDK 직렬화라, 같은 Redis에 쓸 수 있는 다른 프로세스는 관리자 세션을 만들 수 있다. 그래서 기존 서비스(디스코드 봇 등)에도 각자의 사용자와 키 범위를 주고, 기본 사용자(`default`)는 끄거나 비밀번호를 건다. 설정 파일(`aclfile` 또는 `redis.conf`)에 남겨 재시작 뒤에도 유지한다. `ML_REDIS_PASSWORD`가 비면 운영 기동 때 경고 로그를 남긴다(비밀번호가 없으면 사용자 이름도 쓰이지 않는다).
+플레이북이 하지 않는 것(본인이 한다):
 
-  ```bash
-  redis-cli ACL SETUSER musicletter on '>비밀번호' resetkeys '~ml:*' resetchannels '+@all' '-@dangerous' '+info'
-  ```
-
-- 환경 파일: `deploy/musicletter.env.example`을 `/etc/musicletter.env`로 복사해 채운다(root:musicletter, 640).
-- systemd: `deploy/musicletter.service`를 `/etc/systemd/system/`에 넣고 `sudo systemctl daemon-reload` 후 `enable --now`.
-- Cloudflare Tunnel: `deploy/cloudflared-ingress.yml`의 두 항목을 기존 ingress 위에 추가하고 cloudflared를 재시작한다. 앱 포트는 외부에 열지 않는다.
-- Cloudflare SSL/TLS → Edge Certificates → **Always Use HTTPS**를 켠다. 쿠키(`ML_XSRF`·`ml_sid`)가 Secure 라서 `http://`로 들어온 사람은 보내기가 403(CSRF)으로 실패한다(앱은 http를 https로 돌리지 않는다).
-- 백업: root crontab에 `30 3 * * * /opt/musicletter/backup.sh`. 덤프를 `/var/backups/musicletter`에 7일 두고, 운영 금칙어 파일과 함께 age로 암호화해 Google Drive에 올린다(30일 보관, 휴지통을 거치지 않고 지운다). 배포 직전에는 `deploy.sh`가 `backup.sh pre-deploy`로 한 번 더 뜬다(`ml-pre-deploy-<날짜>-<시각>.sql.gz`, 로컬만, 7일). 실패하면 디스코드로 알리고, 기록은 `journalctl -t musicletter-backup`에 남는다.
-  1. 설치: `sudo apt install age rclone`.
-  2. 암호화 키: 서버가 아니라 이 PC에서 `age-keygen -o musicletter-backup.key`. 출력된 공개키(`age1...`)만 서버에 넣는다. 개인키 파일 내용은 비밀번호 관리자에 넣고 PC의 파일은 지운다. 이 키가 없으면 백업을 열 수 없다.
-  3. Google Drive 연결은 본인 터미널에서: `sudo rclone config` → n(새 리모트) → 이름 `gdrive` → Google Drive → scope는 `drive.file`(rclone이 만든 파일만 접근). 서버에 브라우저가 없으면 "Use auto config? n"을 고르고, 브라우저가 있는 PC에서 `rclone authorize "drive"`로 받은 토큰을 붙여 넣는다. 확인은 `sudo rclone lsd gdrive:`.
-  4. 설정: `deploy/backup.env.example`을 `/etc/musicletter-backup.env`로 복사하고(root:root, 600) `ML_BACKUP_AGE_RECIPIENT`(공개키)와 `ML_BACKUP_RCLONE_DEST`(예: `gdrive:musicletter-backup`)를 채운다. `ML_BACKUP_PING_URL`은 선택이다. healthchecks.io 같은 서비스에 하루 주기·여유 1시간으로 체크를 만들고 그 핑 주소를 넣으면, 백업 성공 핑이 끊길 때 그 서비스가 알린다.
-  5. 한 번 손으로 돌려 본다: `sudo /opt/musicletter/backup.sh && sudo rclone ls gdrive:musicletter-backup`.
-  6. `/etc/musicletter.env`의 값(특히 `ML_CRYPTO_KEY`·`ML_HASH_PEPPER`·`ML_SENDER_COOKIE_KEY`)도 비밀번호 관리자에 따로 둔다. 백업에는 들어 있지 않고, 잃으면 카카오 토큰을 풀 수 없으며 차단·제한 기록이 끊긴다.
 - Tailscale: 관리 콘솔 Machines에서 이 서버 노드의 메뉴 → Disable key expiry를 켠다. 켜지 않으면 노드 키가 만료돼(기본 180일) Actions 배포(`deploy.yml`)와 Tailscale 관리 접속이 함께 끊긴다. 서비스는 터널로 계속 떠 있어서 늦게 알게 된다.
-- 금칙어 운영 목록(선택): `deploy/banned-words.example.txt` 참고, `/var/lib/musicletter/banned-words.txt`. 이 파일은 기본 목록에 더해지고 `-단어` 줄만 기본 목록에서 뺀다. 빼서 기본 목록보다 적어지면 기동 경고와 디스코드 알림이 간다. 관리 화면 대시보드에서 개수와 출처를 확인한다. 비교는 공백·숫자·기호를 지우고 전각·반각 문자를 접은 소문자로 하는 부분 일치다. 평범한 말이 막히면("6시 발매" → "시발") 운영 파일에서 빼지 말고 코드의 오탐 예외(`MessagePolicy.FALSE_POSITIVES`)에 더한다. 직접 적은 노래 제목·가수 칸은 영문 금칙어를 보지 않는다. 처음 올릴 때는 저장소 밖에서 검토한 초안(`deploy/banned-words.draft.txt`, git에 올리지 않음)을 복사하고, 관리 화면에서 금칙어를 다시 읽는다.
+- Cloudflare: 서브도메인 CNAME(터널) 연결, SSL/TLS → Edge Certificates → **Always Use HTTPS**. 쿠키(`ML_XSRF`·`ml_sid`)가 Secure 라서 `http://`로 들어온 사람은 보내기가 403(CSRF)으로 실패한다(앱은 http를 https로 돌리지 않는다). 8080·8083·8084 는 외부에 열지 않는다(cloudflared 는 nginx 8080 으로 보낸다).
+- 백업 키와 Google Drive: 덤프를 `/var/backups/musicletter`에 7일 두고, 운영 금칙어 파일과 함께 age로 암호화해 Google Drive에 올린다(30일 보관, 휴지통을 거치지 않고 지운다). 배포 직전에는 `deploy.sh`가 `backup.sh pre-deploy`로 한 번 더 뜬다(`ml-pre-deploy-<날짜>-<시각>.sql.gz`, 로컬만, 7일). 실패하면 디스코드로 알리고, 기록은 `journalctl -t musicletter-backup`에 남는다.
+  1. 암호화 키: 서버가 아니라 이 PC에서 `age-keygen -o musicletter-backup.key`. 출력된 공개키(`age1...`)만 서버에 넣는다. 개인키 파일 내용은 비밀번호 관리자에 넣고 PC의 파일은 지운다. 이 키가 없으면 백업을 열 수 없다.
+  2. Google Drive 연결은 본인 터미널에서: `sudo rclone config` → n(새 리모트) → 이름 `gdrive` → Google Drive → scope는 `drive.file`(rclone이 만든 파일만 접근). 서버에 브라우저가 없으면 "Use auto config? n"을 고르고, 브라우저가 있는 PC에서 `rclone authorize "drive"`로 받은 토큰을 붙여 넣는다. 확인은 `sudo rclone lsd gdrive:`.
+  3. `/etc/musicletter-backup.env`에 `ML_BACKUP_AGE_RECIPIENT`(공개키)와 `ML_BACKUP_RCLONE_DEST`(예: `gdrive:musicletter-backup`)를 채운다. `ML_BACKUP_PING_URL`은 선택이다. healthchecks.io 같은 서비스에 하루 주기·여유 1시간으로 체크를 만들고 그 핑 주소를 넣으면, 백업 성공 핑이 끊길 때 그 서비스가 알린다.
+  4. 한 번 손으로 돌려 본다: `sudo /opt/musicletter/backup.sh && sudo rclone ls gdrive:musicletter-backup`.
+  5. `/etc/musicletter.env`의 값(특히 `ML_CRYPTO_KEY`·`ML_HASH_PEPPER`·`ML_SENDER_COOKIE_KEY`)도 비밀번호 관리자에 따로 둔다. 백업에는 들어 있지 않고, 잃으면 카카오 토큰을 풀 수 없으며 차단·제한 기록이 끊긴다.
+- Redis 공유 주의: 세션(`ml:sess:*`)은 JDK 직렬화라, 같은 Redis에 쓸 수 있는 다른 프로세스는 관리자 세션을 만들 수 있다. 기존 서비스(디스코드 봇 등)에도 각자의 사용자와 키 범위를 주고, 기본 사용자(`default`)는 끄거나 비밀번호를 건다. `ML_REDIS_PASSWORD`가 비면 운영 기동 때 경고 로그를 남긴다(비밀번호가 없으면 사용자 이름도 쓰이지 않는다).
+- 금칙어 운영 목록(선택): `deploy/banned-words.example.txt` 참고, `/var/lib/musicletter/banned-words.txt`. 이 파일은 기본 목록에 더해지고 `-단어` 줄만 기본 목록에서 뺀다. 빼서 기본 목록보다 적어지면 기동 경고와 디스코드 알림이 간다. 관리 화면 대시보드에서 개수와 출처를 확인한다. 비교는 공백·숫자·기호를 지우고 전각·반각 문자를 접은 소문자로 하는 부분 일치다. 평범한 말이 막히면("6시 발매" → "시발") 운영 파일에서 빼지 말고 코드의 오탐 예외(`MessagePolicy.FALSE_POSITIVES`)에 더한다. 직접 적은 노래 제목·가수 칸은 영문 금칙어를 보지 않는다. 이 PC 의 `deploy/banned-words.draft.txt`(검토한 초안, git에 올리지 않음)는 플레이북이 서버에 없을 때만 복사한다. 바꾼 뒤에는 관리 화면에서 금칙어를 다시 읽는다.
 - 메모리: 첫 배포 뒤 아래 "JVM 메모리 확인"으로 한 번 잰다.
+- 단일 `musicletter.service`로 돌던 서버를 옮길 때: 플레이북을 돌리면 nginx 가 옛 서비스의 8083 으로 보내 끊기지 않는다. 옛 jar 를 blue 슬롯에 넣어 두면(`sudo install -m 640 -o root -g musicletter /opt/musicletter/musicletter.jar /opt/musicletter/slots/blue/musicletter.jar`) 다음 배포가 green 으로 간다. 배포가 끝나면 바로 `sudo systemctl disable --now musicletter`(옛 서비스가 8083 을 잡고 있으면 blue 로 되돌릴 수 없다)하고 옛 유닛 파일과 `/opt/musicletter/musicletter.jar`를 지운다.
 
 ### JVM 메모리 확인
 
