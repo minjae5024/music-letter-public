@@ -1,9 +1,10 @@
-# 푸시·PR마다 단위 테스트 + 통합 테스트(Testcontainers: MySQL 8.4, Redis 7.4 — 러너의 Docker 사용) + jar 빌드.
+# PR 과 main 이 아닌 브랜치 푸시마다 단위 테스트 + 통합 테스트(Testcontainers: MySQL 8.4, Redis 7.4 — 러너의 Docker 사용) + jar 빌드.
+# main 푸시는 deploy.yml 이 같은 빌드·테스트를 거쳐 배포까지 한다(두 번 빌드하지 않는다).
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches-ignore: [main]
   pull_request:
 
 permissions:

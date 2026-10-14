@@ -98,6 +98,17 @@ class DeployFilesTest {
     }
 
     @Test
+    void main_푸시는_배포_워크플로가_받고_CI는_그_밖의_푸시와_PR만_돈다() throws IOException {
+        // 두 워크플로가 같은 빌드를 두 번 돌리지 않게 트리거를 나눈다. 수동 실행은 배포 쪽에 남긴다.
+        String deploy = read(".github/workflows/deploy.yml");
+        assertThat(deploy).containsPattern("(?m)^on:\\s*\\n\\s+push:\\s*\\n\\s+branches: \\[main\\]")
+                .contains("workflow_dispatch:");
+        String ci = read(".github/workflows/ci.yml");
+        assertThat(ci).contains("branches-ignore: [main]").contains("pull_request:")
+                .doesNotContain("branches: [main]");
+    }
+
+    @Test
     void 배포는_커밋을_넘기고_스크립트는_되돌리기와_배포_전_덤프를_한다() throws IOException {
         assertThat(read(".github/workflows/deploy.yml")).contains("sudo /opt/musicletter/deploy.sh ${GITHUB_SHA::12}");
         String deploy = read("deploy/deploy.sh");
