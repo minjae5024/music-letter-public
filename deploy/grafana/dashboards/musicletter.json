@@ -2707,6 +2707,81 @@
       }
     },
     {
+      "type": "timeseries",
+      "title": "봇 확인 (Turnstile, 결과별, 시간당)",
+      "description": "보내기의 Cloudflare Turnstile 확인 결과. required=요구함, passed=통과, failed=거절, unavailable=siteverify 응답 없음(확인 없이 보냄). 키가 비어 있으면 시리즈가 없다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds_prom}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_prom}"
+          },
+          "expr": "sum by (result) (increase(ml_turnstile_total{job=\"musicletter\"}[1h]))",
+          "legendFormat": "{{result}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 56,
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 79
+      }
+    },
+    {
       "id": 38,
       "type": "row",
       "title": "잡 · 쿼터 · 예산",
@@ -2715,7 +2790,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 79
+        "y": 86
       },
       "panels": []
     },
@@ -2784,7 +2859,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 80
+        "y": 87
       }
     },
     {
@@ -2852,7 +2927,7 @@
         "h": 8,
         "w": 4,
         "x": 8,
-        "y": 80
+        "y": 87
       }
     },
     {
@@ -2920,7 +2995,7 @@
         "h": 8,
         "w": 4,
         "x": 12,
-        "y": 80
+        "y": 87
       }
     },
     {
@@ -2988,7 +3063,7 @@
         "h": 8,
         "w": 4,
         "x": 16,
-        "y": 80
+        "y": 87
       }
     },
     {
@@ -3055,7 +3130,7 @@
         "h": 8,
         "w": 4,
         "x": 20,
-        "y": 80
+        "y": 87
       }
     },
     {
@@ -3067,7 +3142,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 88
+        "y": 95
       },
       "panels": []
     },
@@ -3143,7 +3218,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 89
+        "y": 96
       }
     },
     {
@@ -3250,7 +3325,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 89
+        "y": 96
       }
     },
     {
@@ -3346,7 +3421,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 89
+        "y": 96
       }
     },
     {
@@ -3425,7 +3500,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 97
+        "y": 104
       }
     },
     {
@@ -3510,7 +3585,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 97
+        "y": 104
       }
     },
     {
@@ -3595,7 +3670,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 97
+        "y": 104
       }
     },
     {
@@ -3607,7 +3682,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 105
+        "y": 112
       },
       "panels": []
     },
@@ -3643,7 +3718,7 @@
         "h": 10,
         "w": 12,
         "x": 0,
-        "y": 106
+        "y": 113
       }
     },
     {
@@ -3678,7 +3753,7 @@
         "h": 10,
         "w": 12,
         "x": 12,
-        "y": 106
+        "y": 113
       }
     },
     {
@@ -3752,7 +3827,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 116
+        "y": 123
       }
     },
     {
@@ -3787,7 +3862,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 116
+        "y": 123
       }
     }
   ]

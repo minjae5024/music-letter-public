@@ -66,8 +66,11 @@ class JobRunnerTest {
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final MlMetrics metrics = new MlMetrics(registry);
     private final FakeCounters counters = new FakeCounters();
-    private final JobRunner runner = new JobRunner(new JobLock(counters), counters, metrics,
-            new DiscordNotifier(new LoggingDiscordTransport(), counters, false), Clock.fixed(NOW, ZoneOffset.UTC));
+    private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    private final DiscordNotifier discord = new DiscordNotifier(new LoggingDiscordTransport(), counters, false);
+    // 장애 감시는 DB 없이(핑 없이) 만든다. 이 테스트는 잡 실행·게이지 복원만 본다.
+    private final JobRunner runner = new JobRunner(new JobLock(counters), counters, metrics, discord,
+            new InfraFailureMonitor(discord, counters, null, clock), clock);
 
     private Double gauge(Job job) {
         Gauge g = registry.find("ml.job.last.success.epoch").tag("job", job.name()).gauge();
