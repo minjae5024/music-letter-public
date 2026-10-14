@@ -1,0 +1,7 @@
+{{ cloudflared_indent }}- hostname: {{ ml_domain }}
+{{ cloudflared_indent }}  path: ^/(admin|api/admin|actuator)(/|$)
+{{ cloudflared_indent }}  service: http_status:404
+{{ cloudflared_indent }}- hostname: {{ ml_domain }}
+{{ cloudflared_indent }}  service: {{ ml_cloudflared_origin }}
+{{ cloudflared_indent }}  originRequest:
+{{ cloudflared_indent }}    connectTimeout: 10s

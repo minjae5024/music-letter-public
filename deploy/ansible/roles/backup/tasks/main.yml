@@ -1,0 +1,39 @@
+---
+# 백업: 매일 03:30 root cron 으로 backup.sh(MySQL 덤프, 7일 보관). age·rclone 은 오프사이트 암호화·전송용이고
+# 그 설정은 /etc/musicletter-backup.env 에 본인이 채운다(rclone config, age-keygen 도 본인이 서버에서).
+- name: 백업 패키지(cron, age, rclone)
+  ansible.builtin.apt:
+    name: "{{ ml_packages_backup }}"
+    state: present
+
+- name: 덤프 보관 디렉터리(root 700)
+  ansible.builtin.file:
+    path: /var/backups/musicletter
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: 백업 환경 파일(없을 때만 예시를 복사. 값은 본인이 채우고 다시 덮어쓰지 않는다)
+  ansible.builtin.copy:
+    src: "{{ ml_deploy_src }}/backup.env.example"
+    dest: /etc/musicletter-backup.env
+    force: false
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: 백업 환경 파일 권한(root 600)
+  ansible.builtin.file:
+    path: /etc/musicletter-backup.env
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Root crontab 의 백업 항목(30 3 * * *)
+  ansible.builtin.cron:
+    name: musicletter backup
+    user: root
+    minute: "30"
+    hour: "3"
+    job: /opt/musicletter/backup.sh

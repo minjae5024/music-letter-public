@@ -1,0 +1,12 @@
+---
+# inventory.yml 로 복사해 채운다(실제 파일은 저장소에 올리지 않는다).
+# 서버에는 Tailscale 로만 접속한다. Tailscale 콘솔 Machines 에서 이 서버 노드의 Disable key expiry 를 켜 둔다(README "서버 준비").
+all:
+  children:
+    musicletter:
+      hosts:
+        homeserver:
+          ansible_host: "<서버 Tailscale IP 또는 MagicDNS 이름>"
+          ansible_user: "<본인 관리 계정>" # sudo 가 되는 계정. 배포 사용자(ml_deploy_user)와 다르다
+          ansible_become: true # sudo 비밀번호를 물으면 -K 를 붙인다
+          ansible_python_interpreter: /usr/bin/python3

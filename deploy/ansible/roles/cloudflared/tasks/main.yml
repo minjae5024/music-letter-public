@@ -1,0 +1,59 @@
+---
+# cloudflared 는 이미 다른 호스트 이름으로 돌고 있다(설치·터널 로그인·DNS 연결은 본인이 한다). 그 설정 파일의 ingress
+# 맨 위에 우리 규칙 두 개를 표시된 블록(# BEGIN/END musicletter)으로 넣는다. 같은 hostname 은 먼저 맞는 규칙이 이기므로
+# 404 규칙(관리 화면·관리 API·Actuator 숨김)이 위다. 기존 항목의 들여쓰기를 읽어 맞추고, 쓰기 전에 cloudflared 로 검사한다.
+- name: 도메인 확인
+  ansible.builtin.assert:
+    that:
+      - ml_domain | length > 0
+      - "'example' not in ml_domain"
+      - "'<' not in ml_domain"
+    fail_msg: ml_domain 을 실제 서비스 호스트 이름으로 바꾼다(group_vars/all/main.yml). 아직 없으면 --skip-tags cloudflared.
+    quiet: true
+  when: ml_manage_cloudflared | bool
+
+- name: 설정 파일 확인
+  ansible.builtin.stat:
+    path: "{{ ml_cloudflared_config }}"
+  register: cloudflared_config_stat
+  when: ml_manage_cloudflared | bool
+
+- name: 설정 파일이 없으면 멈춤
+  ansible.builtin.assert:
+    that: cloudflared_config_stat.stat.exists
+    fail_msg: "{{ ml_cloudflared_config }} 이 없다. cloudflared 설치와 터널 로그인은 본인이 먼저 한다."
+    quiet: true
+  when: ml_manage_cloudflared | bool
+
+- name: 설정 파일 읽기
+  ansible.builtin.slurp:
+    path: "{{ ml_cloudflared_config }}"
+  register: cloudflared_config_raw
+  when: ml_manage_cloudflared | bool
+
+- name: Ingress 목록이 있는지 확인(블록 스타일 목록이어야 한다)
+  ansible.builtin.assert:
+    that: cloudflared_config_raw.content | b64decode is search('^ingress:[ ]*$', multiline=True)
+    fail_msg: "{{ ml_cloudflared_config }} 에 'ingress:' 목록이 없다. 손으로 넣으려면 deploy/cloudflared-ingress.yml 을 본다."
+    quiet: true
+  when: ml_manage_cloudflared | bool
+
+# {{ }} 안의 정규식은 백슬래시를 하나만 쓴다(Ansible 이 {{ }} 안에서는 백슬래시를 한 번 더 감싼다).
+- name: 기존 항목의 들여쓰기 읽기(첫 '- ' 항목 기준. 없으면 두 칸)
+  ansible.builtin.set_fact:
+    cloudflared_indent: >-
+      {{ (cloudflared_config_raw.content | b64decode
+          | regex_search('^ingress: *\n(?: *(?:#.*)?\n)*( *)- ', '\1', multiline=True)
+          | default(['  '], true))[0] }}
+  when: ml_manage_cloudflared | bool
+
+- name: Ingress 맨 위에 Music Letter 규칙 블록
+  ansible.builtin.blockinfile:
+    path: "{{ ml_cloudflared_config }}"
+    marker: "{{ cloudflared_indent }}# {mark} musicletter (ansible 이 관리하는 블록. 손으로 고치지 않는다)"
+    insertafter: '^ingress:[ \t]*$'
+    block: "{{ lookup('ansible.builtin.template', 'ingress.yml.j2') }}"
+    backup: true
+    validate: "{{ ml_cloudflared_validate | default(omit, true) }}"
+  notify: Cloudflared 재시작
+  when: ml_manage_cloudflared | bool

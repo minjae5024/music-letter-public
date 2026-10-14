@@ -1,0 +1,121 @@
+---
+# Grafana Alloy: Grafana apt 저장소에서 설치하고 deploy/alloy/config.alloy 를 넣는다. 비밀값은 /etc/alloy/secrets.env 에
+# 본인이 채우고, 유닛 드롭인이 그 파일을 환경으로 읽어 설정의 sys.env() 가 쓴다. alloy 계정을 musicletter 그룹에 넣어
+# /var/log/musicletter(750, 파일 644)를 읽고, systemd-journal 그룹으로 저널을 읽는다.
+- name: Apt 키 디렉터리
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Grafana apt 서명 키(매번 받아 내용이 달라졌을 때만 바꾼다. 만료 연장된 키를 놓치지 않게)
+  ansible.builtin.get_url:
+    url: "{{ alloy_apt_key_url }}"
+    dest: /etc/apt/keyrings/grafana.asc
+    force: true
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: 키 지문 읽기(읽기만 하므로 --check 에서도 돈다)
+  ansible.builtin.command:
+    argv: [gpg, --batch, --quiet, --show-keys, --with-colons, /etc/apt/keyrings/grafana.asc]
+  register: observability_key
+  changed_when: false
+  check_mode: false
+
+- name: 키 지문 확인(Grafana 가 공개한 지문과 같아야 저장소를 믿는다. fpr 줄 "fpr:::::::::<지문>:" 에서 16진수만 남긴다)
+  ansible.builtin.assert:
+    that: alloy_apt_key_fingerprint in (observability_key.stdout_lines | select('match', '^fpr:') | map('regex_replace', '[^0-9A-F]', '') | list)
+    fail_msg: "/etc/apt/keyrings/grafana.asc 의 지문이 {{ alloy_apt_key_fingerprint }} 가 아니다. apt.grafana.com 에서 키 교체 공지를 확인한다."
+    quiet: true
+
+- name: Python3-debian(deb822_repository 모듈이 쓴다)
+  ansible.builtin.apt:
+    name: python3-debian
+    state: present
+
+- name: Grafana apt 저장소(/etc/apt/sources.list.d/grafana.sources)
+  ansible.builtin.deb822_repository:
+    name: grafana
+    types: deb
+    uris: "{{ alloy_apt_uri }}"
+    suites: "{{ alloy_apt_suite }}"
+    components: "{{ alloy_apt_component }}"
+    signed_by: /etc/apt/keyrings/grafana.asc
+    state: present
+    mode: "0644"
+  notify: Apt 캐시 갱신
+
+- name: 저장소 변경을 먼저 반영(새 저장소의 목록을 받는다)
+  ansible.builtin.meta: flush_handlers
+
+- name: Alloy 패키지
+  ansible.builtin.apt:
+    name: alloy
+    state: present
+
+- name: Alloy 계정을 musicletter(앱 로그)·systemd-journal(저널) 그룹에
+  ansible.builtin.user:
+    name: alloy
+    groups: "{{ [ml_user] + ([] if in_container | bool else ['systemd-journal']) }}"
+    append: true
+  notify: Alloy 재시작
+
+- name: Alloy 설정(문법 검사 뒤 넣는다)
+  ansible.builtin.copy:
+    src: "{{ ml_deploy_src }}/alloy/config.alloy"
+    dest: /etc/alloy/config.alloy
+    owner: root
+    group: alloy
+    mode: "0640"
+    validate: alloy fmt %s
+  notify: Alloy 재시작
+
+- name: Alloy 비밀값 파일(없을 때만 예시를 복사. 값은 본인이 채우고 다시 덮어쓰지 않는다)
+  ansible.builtin.copy:
+    src: "{{ ml_deploy_src }}/alloy/secrets.env.example"
+    dest: /etc/alloy/secrets.env
+    force: false
+    owner: root
+    group: alloy
+    mode: "0640"
+
+- name: Alloy 비밀값 파일 권한(root:alloy 640)
+  ansible.builtin.file:
+    path: /etc/alloy/secrets.env
+    owner: root
+    group: alloy
+    mode: "0640"
+
+- name: Alloy 유닛 드롭인 디렉터리
+  ansible.builtin.file:
+    path: /etc/systemd/system/alloy.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Alloy 유닛 드롭인(secrets.env 를 환경으로 읽는다)
+  ansible.builtin.copy:
+    content: |
+      # ansible 이 만든다(deploy/ansible). /etc/alloy/secrets.env 의 값을 config.alloy 의 sys.env() 로 읽게 한다.
+      [Service]
+      EnvironmentFile=-/etc/alloy/secrets.env
+    dest: /etc/systemd/system/alloy.service.d/musicletter.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Alloy 유닛 다시 읽기
+    - Alloy 재시작
+
+- name: Alloy 서비스
+  ansible.builtin.systemd_service:
+    name: alloy
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: not in_container | bool

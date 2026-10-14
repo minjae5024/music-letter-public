@@ -1,0 +1,14 @@
+---
+# 설정을 바꾸면 먼저 검사하고(nginx -t), 통과해야 다시 읽는다. 검사는 컨테이너에서도 돈다.
+- name: Nginx 설정 검사
+  ansible.builtin.command:
+    argv: [nginx, -t]
+  changed_when: false
+  listen: Nginx 다시 읽기
+
+- name: Nginx 서비스 다시 읽기
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: reloaded
+  when: not in_container | bool
+  listen: Nginx 다시 읽기

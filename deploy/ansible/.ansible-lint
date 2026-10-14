@@ -1,0 +1,5 @@
+---
+# ansible-lint 설정. 가장 엄격한 production 프로필로 검사한다.
+profile: production
+exclude_paths:
+  - .cache/

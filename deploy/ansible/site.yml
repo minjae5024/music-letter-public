@@ -1,0 +1,29 @@
+---
+# Music Letter 홈서버 구성. 본인 PC(WSL 또는 Docker)에서 Tailscale SSH 로 실행한다(README "서버 준비").
+#   ansible-playbook site.yml --ask-vault-pass     전체. 두 번째 실행은 바뀌는 것이 없어야 한다
+#   ansible-playbook site.yml --tags nginx         한 영역만: common app db redis nginx cloudflared backup observability
+# 비밀값(vault.example.yml), env 파일 내용, Tailscale 키 만료 해제, Cloudflare DNS 는 본인이 직접 한다.
+- name: Music Letter 서버 구성
+  hosts: musicletter
+  become: true
+  pre_tasks:
+    - name: 설치 원본 파일 확인(이 PC 의 deploy/)
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.fileglob', ml_deploy_src ~ '/' ~ item) | length > 0
+        fail_msg: "{{ ml_deploy_src }}/{{ item }} 이 없다. 블루그린·관측 작업이 합쳐진 저장소에서 실행한다."
+        quiet: true
+      loop: "{{ ml_required_src }}"
+      tags: always
+  roles:
+    - role: common
+      tags: common
+    - role: app
+      tags: app
+    - role: nginx
+      tags: nginx
+    - role: cloudflared
+      tags: cloudflared
+    - role: backup
+      tags: backup
+    - role: observability
+      tags: observability

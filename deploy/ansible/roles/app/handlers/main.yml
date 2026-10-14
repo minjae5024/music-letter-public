@@ -1,0 +1,5 @@
+---
+- name: 앱 유닛 다시 읽기
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: not in_container | bool

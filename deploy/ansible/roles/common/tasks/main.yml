@@ -1,0 +1,102 @@
+---
+# 공통: 패키지, 계정, 디렉터리, 배포 사용자, sudoers, 스크립트, 환경 파일. README "서버 준비"의 손 명령을 옮긴 것.
+- name: Apt 캐시 갱신(1시간 지났으면)
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  changed_when: false
+
+- name: 공통 패키지
+  ansible.builtin.apt:
+    name: "{{ ml_packages_common }}"
+    state: present
+
+- name: 앱 루트 /opt/musicletter(root 소유. 배포 사용자가 못 고쳐야 sudoers 가 안전하다)
+  ansible.builtin.file:
+    path: /opt/musicletter
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: 서비스 계정 musicletter(시스템, 로그인 불가, 홈 디렉터리는 위에서 만든다)
+  ansible.builtin.user:
+    name: "{{ ml_user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    home: /opt/musicletter
+    create_home: false
+
+- name: 배포 사용자(GitHub Actions 가 SSH 로 접속)
+  ansible.builtin.user:
+    name: "{{ ml_deploy_user }}"
+    shell: /bin/bash
+    create_home: true
+
+- name: 배포 사용자 공개 키
+  ansible.posix.authorized_key:
+    user: "{{ ml_deploy_user }}"
+    key: "{{ ml_deploy_pubkey }}"
+    state: present
+  when: ml_deploy_pubkey | length > 0
+
+- name: 디렉터리(incoming 은 배포 사용자, 자료·로그는 musicletter, /etc/musicletter 는 슬롯 env)
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /opt/musicletter/incoming, owner: "{{ ml_deploy_user }}", group: "{{ ml_user }}", mode: "0750" }
+    - { path: /var/lib/musicletter, owner: "{{ ml_user }}", group: "{{ ml_user }}", mode: "0750" }
+    - { path: /var/log/musicletter, owner: "{{ ml_user }}", group: "{{ ml_user }}", mode: "0750" }
+    - { path: /etc/musicletter, owner: root, group: "{{ ml_user }}", mode: "0750" }
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: 배포·백업 스크립트(root 755. sudoers 가 deploy.sh 만 허용한다)
+  ansible.builtin.copy:
+    src: "{{ ml_deploy_src }}/{{ item }}"
+    dest: "/opt/musicletter/{{ item }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - deploy.sh
+    - backup.sh
+
+- name: Sudoers(배포 사용자에게 deploy.sh 만 비밀번호 없이)
+  ansible.builtin.copy:
+    content: "{{ lookup('ansible.builtin.file', ml_deploy_src ~ '/sudoers-musicletter.example') | replace('<배포 사용자>', ml_deploy_user) }}\n"
+    dest: /etc/sudoers.d/musicletter
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+
+- name: 환경 파일 /etc/musicletter.env(없을 때만 예시를 복사. 값은 본인이 채우고 다시 덮어쓰지 않는다)
+  ansible.builtin.copy:
+    src: "{{ ml_deploy_src }}/musicletter.env.example"
+    dest: /etc/musicletter.env
+    force: false
+    owner: root
+    group: "{{ ml_user }}"
+    mode: "0640"
+
+- name: 환경 파일 권한(root:musicletter 640. 내용은 건드리지 않는다)
+  ansible.builtin.file:
+    path: /etc/musicletter.env
+    owner: root
+    group: "{{ ml_user }}"
+    mode: "0640"
+
+- name: 금칙어 운영 목록(이 PC 에 검토한 초안이 있을 때만)
+  ansible.builtin.copy:
+    src: "{{ ml_banned_words_src }}"
+    dest: /var/lib/musicletter/banned-words.txt
+    force: "{{ ml_banned_words_overwrite | bool }}"
+    owner: "{{ ml_user }}"
+    group: "{{ ml_user }}"
+    mode: "0640"
+  when: lookup('ansible.builtin.fileglob', ml_banned_words_src) | length > 0

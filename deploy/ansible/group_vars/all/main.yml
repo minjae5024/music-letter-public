@@ -1,0 +1,98 @@
+---
+# Music Letter 서버 구성 변수. 비밀값은 group_vars/all/vault.yml(vault.example.yml 참고)에만 둔다.
+# 실제 호스트 이름·IP·이메일은 저장소에 적지 않는다(inventory.yml 은 올리지 않는다).
+# 서버는 Tailscale 로만 접속한다. 노드 키 만료 해제(Disable key expiry)는 Tailscale 콘솔에서 본인이 한다.
+
+# ── 실행 모드 ──
+# Docker 컨테이너 시험용. true 면 systemd 서비스 조작을 건너뛰고 아래 ml_manage_* 가 모두 꺼진다.
+in_container: false
+# DB 스키마·사용자, Redis ACL, cloudflared ingress 를 플레이북이 관리할지. 손으로 하려면 false.
+ml_manage_db: "{{ not in_container | bool }}"
+ml_manage_redis: "{{ not in_container | bool }}"
+ml_manage_cloudflared: "{{ not in_container | bool }}"
+# 첫 서버에는 jar 가 없어 musicletter@blue 를 enable 만 한다(첫 deploy.sh 가 띄운다). 재구성 뒤 바로 띄우려면 true.
+musicletter_start: false
+
+# ── 설치 원본 ──
+# 서버에 넣을 파일이 있는 deploy/ 폴더(이 플레이북의 상위). 다른 사본을 쓰려면 바꾼다.
+ml_deploy_src: "{{ playbook_dir | dirname }}"
+# 있어야 하는 파일(deploy/ 기준). 하나라도 없으면 시작 전에 멈춘다.
+ml_required_src:
+  - deploy.sh
+  - backup.sh
+  - backup.env.example
+  - musicletter.env.example
+  - sudoers-musicletter.example
+  - musicletter@.service
+  - slots/blue.env
+  - slots/green.env
+  - nginx/musicletter.conf
+  - alloy/config.alloy
+  - alloy/secrets.env.example
+
+# ── 계정 ──
+ml_user: musicletter # 서비스 계정(시스템, nologin, 홈 /opt/musicletter)
+ml_deploy_user: deploy # GitHub Actions 가 SSH 로 들어오는 배포 사용자(Secrets 의 DEPLOY_USER 와 같게)
+# 배포 사용자의 공개 키 한 줄(DEPLOY_SSH_KEY 의 짝). 비우면 건너뛴다. 공개 키라 vault 에 두지 않는다.
+ml_deploy_pubkey: ""
+
+# ── 도메인·터널 ──
+# 서비스 호스트 이름(cloudflared ingress 의 hostname). 바꾸지 않으면 cloudflared 영역이 멈춘다.
+ml_domain: musicletter.example.com
+ml_cloudflared_config: /etc/cloudflared/config.yml
+ml_cloudflared_origin: http://localhost:8080 # nginx(블루그린 전환)로 보낸다. 앱 포트로 직접 보내지 않는다
+# 블록을 쓰기 전 검사 명령(%s 가 임시 파일). 빈 값이면 검사하지 않는다.
+ml_cloudflared_validate: cloudflared tunnel --config %s ingress validate
+
+# ── 블루그린 ──
+ml_slots: [blue, green]
+ml_first_slot: blue
+# nginx 업스트림 파일의 첫 내용(파일이 없을 때만 쓴다). 그 뒤는 deploy.sh 가 활성 슬롯으로 바꾼다.
+ml_nginx_upstream_initial: "server 127.0.0.1:8083;"
+
+# ── MySQL(홈서버에 이미 있는 8.4, 다른 서비스와 공유. 설치하지 않는다) ──
+ml_db_name: musicletter
+ml_db_user: musicletter
+# on_create: 처음 만들 때만 비밀번호를 넣는다(두 번째 실행이 바뀌지 않게). 바꾸려면 -e ml_db_update_password=always
+ml_db_update_password: on_create
+# 루트 접속. 기본은 서버의 auth_socket(sudo mysql 과 같다). TCP 로 붙일 때만 아래 셋을 채운다(시험용).
+ml_mysql_login_unix_socket: /var/run/mysqld/mysqld.sock
+ml_mysql_login_host: ""
+ml_mysql_login_user: ""
+ml_mysql_login_password: ""
+
+# ── Redis(홈서버에 이미 있는 7.4, 다른 서비스와 공유. 설치하지 않는다) ──
+ml_redis_host: 127.0.0.1
+ml_redis_port: 6379
+ml_redis_user: musicletter # ML_REDIS_USER. ml:* 키만 쓰는 ACL 사용자
+# ACL 을 만들 때 쓰는 관리자. default 에 비밀번호를 걸었으면 vault_ml_redis_admin_password 에 넣는다.
+ml_redis_admin_user: default
+ml_redis_admin_password: "{{ vault_ml_redis_admin_password | default('') }}"
+
+# ── 금칙어 운영 목록(선택) ──
+# 이 PC 에서 검토한 초안(README "서버 준비": deploy/banned-words.draft.txt, 저장소에 올리지 않는다). 파일이 없으면 건너뛴다.
+# 서버에 이미 있으면 덮어쓰지 않는다(덮어쓰려면 ml_banned_words_overwrite: true).
+ml_banned_words_src: "{{ ml_deploy_src }}/banned-words.draft.txt"
+ml_banned_words_overwrite: false
+
+# ── 패키지(Ubuntu 24.04) ──
+ml_packages_common:
+  - curl # deploy.sh 헬스 확인
+  - gnupg # apt 키 지문 확인
+ml_packages_app:
+  - openjdk-21-jre-headless
+  - fontconfig # CardRenderer 가 대체 글꼴로 논리 글꼴(SANS_SERIF)을 쓴다. 없으면 헤드리스 Java 가 글꼴 설정을 못 찾는다
+  - fonts-dejavu-core
+ml_packages_backup:
+  - cron
+  - age # 백업 암호화
+  - rclone # 오프사이트 전송
+
+# ── Grafana Alloy ──
+# 키 주소·파일 이름·저장소는 Grafana 문서(alloy/set-up/install/linux) 그대로. 지문은 apt.grafana.com 이 공개한 현재 키
+# (2023-08 교체, 2025-08-22 만료 2년 연장). 지문이 다르면 설치 전에 멈춘다.
+alloy_apt_key_url: https://apt.grafana.com/gpg-full.key
+alloy_apt_key_fingerprint: B53AE77BADB630A683046005963FA27710458545
+alloy_apt_uri: https://apt.grafana.com
+alloy_apt_suite: stable
+alloy_apt_component: main

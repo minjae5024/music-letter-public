@@ -1,0 +1,50 @@
+---
+# MySQL 은 홈서버에 이미 있다(다른 서비스와 공유). 스키마와 사용자만 만든다. 권한 목록은 deploy/db-init.sql 과 같게 둔다.
+# 루트 접속은 서버의 auth_socket(sudo mysql 과 같다). 표는 앱이 Flyway 로 만든다.
+# 비밀번호는 caching_sha2_password 로 넣는다. password 인자는 mysql_native_password 를 쓰는데 MySQL 8.4 에는 그 플러그인이
+# 없어 "Plugin 'mysql_native_password' is not loaded" 로 실패한다(컨테이너 시험에서 확인). caching_sha2 해시는 무작위
+# 솔트라 비교할 수 없으므로 처음 만들 때만 넣고(on_create), 바꿀 때는 -e ml_db_update_password=always 로 돌린다.
+- name: DB 비밀번호 확인
+  ansible.builtin.assert:
+    that:
+      - vault_ml_db_password is defined
+      - vault_ml_db_password | length >= 16
+      - "'<' not in vault_ml_db_password"
+    fail_msg: vault_ml_db_password 가 없거나 예시 값이다(vault.example.yml).
+    quiet: true
+  when: ml_manage_db | bool
+
+- name: PyMySQL(ansible.mysql 모듈이 쓴다)
+  ansible.builtin.apt:
+    name: python3-pymysql
+    state: present
+  when: ml_manage_db | bool
+
+- name: 스키마 musicletter(utf8mb4)
+  ansible.mysql.mysql_db:
+    name: "{{ ml_db_name }}"
+    encoding: utf8mb4
+    collation: utf8mb4_0900_ai_ci
+    state: present
+    login_unix_socket: "{{ ml_mysql_login_unix_socket | default(omit, true) }}"
+    login_host: "{{ ml_mysql_login_host | default(omit, true) }}"
+    login_user: "{{ ml_mysql_login_user | default(omit, true) }}"
+    login_password: "{{ ml_mysql_login_password | default(omit, true) }}"
+  when: ml_manage_db | bool
+
+- name: 사용자 musicletter@localhost(권한은 db-init.sql 과 같다)
+  ansible.mysql.mysql_user:
+    name: "{{ ml_db_user }}"
+    host: localhost
+    plugin: caching_sha2_password
+    plugin_auth_string: "{{ vault_ml_db_password }}"
+    update_password: "{{ ml_db_update_password }}"
+    priv: "{{ ml_db_name }}.*:SELECT,INSERT,UPDATE,DELETE,CREATE,ALTER,INDEX,DROP,REFERENCES"
+    column_case_sensitive: true
+    state: present
+    login_unix_socket: "{{ ml_mysql_login_unix_socket | default(omit, true) }}"
+    login_host: "{{ ml_mysql_login_host | default(omit, true) }}"
+    login_user: "{{ ml_mysql_login_user | default(omit, true) }}"
+    login_password: "{{ ml_mysql_login_password | default(omit, true) }}"
+  no_log: true
+  when: ml_manage_db | bool

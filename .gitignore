@@ -28,6 +28,12 @@ logs/
 !deploy/*.env.example
 !deploy/slots/*.env
 
+# Ansible: 실제 인벤토리(서버 주소)·vault(비밀값)·vault 비밀번호는 올리지 않는다. 예시(*.example.yml)만 올린다.
+deploy/ansible/inventory.yml
+deploy/ansible/group_vars/all/vault.yml
+deploy/ansible/.vault-pass
+deploy/ansible/.cache/
+
 # 문서: README.md(루트·글꼴 폴더)만 올린다. 설계·점검·작업 규칙 문서는 로컬에만 둔다.
 *.md
 !README.md

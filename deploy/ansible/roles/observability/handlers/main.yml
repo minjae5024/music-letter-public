@@ -1,0 +1,15 @@
+---
+- name: Apt 캐시 갱신
+  ansible.builtin.apt:
+    update_cache: true
+
+- name: Alloy 유닛 다시 읽기
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: not in_container | bool
+
+- name: Alloy 재시작
+  ansible.builtin.systemd_service:
+    name: alloy
+    state: restarted
+  when: not in_container | bool
