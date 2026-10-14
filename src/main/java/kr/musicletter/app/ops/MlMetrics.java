@@ -87,12 +87,13 @@ public class MlMetrics {
         });
     }
 
+    /** 마지막 성공 시각. 재시작 뒤 Redis 에서 복원한 값(JobRunner)이 그 사이의 성공보다 앞서지 않게 큰 값만 남긴다. */
     public void jobSucceeded(String job, long epochSecond) {
         jobLastSuccess.computeIfAbsent(job, j -> {
             AtomicLong holder = new AtomicLong();
             Gauge.builder("ml.job.last.success.epoch", holder, AtomicLong::get).tag("job", j).register(registry);
             return holder;
-        }).set(epochSecond);
+        }).accumulateAndGet(epochSecond, Math::max);
     }
 
     /** 값을 읽을 때마다 공급자를 부르는 게이지. 실패하면 NaN. */

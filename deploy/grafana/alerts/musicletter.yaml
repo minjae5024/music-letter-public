@@ -1,0 +1,404 @@
+# Music Letter 경보 규칙(Grafana 관리형 경보, 파일 프로비저닝 형식). deploy/grafana/apply.sh 가 HTTP API 로 올린다.
+# datasourceUid 의 ${DS_PROMETHEUS_UID} 는 apply.sh 가 스택의 Prometheus 데이터소스 UID 로 바꾼다
+# (Grafana OSS 파일 프로비저닝에 그대로 쓰면 환경 변수 DS_PROMETHEUS_UID 를 준다).
+# 연락처 musicletter-discord(디스코드 웹훅)는 apply.sh 가 만든다.
+#
+# 앱이 직접 디스코드로 알리는 것(신고, 배치 잡 실패, 발신 한도, 설정 문제)은 여기 없다. 여기는 앱이 스스로 알릴 수 없는 것이다:
+# 프로세스·서버·수집기가 죽음, 느림, 오류율, DB 풀 고갈, 잡이 조용히 멈춤, 디스크·메모리.
+# 값은 blue·green 슬롯을 max/sum 으로 합쳐 본다(쉬는 슬롯의 up=0 은 경보가 아니다).
+# 쿼리는 instant 라 B(reduce) 없이 A 를 바로 C(threshold)에 넣는다. noDataState 는 "없음=정상" 이 기본이고,
+# 수집 자체가 끊긴 것은 ml-no-data 하나가 맡는다.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: musicletter
+    folder: Music Letter
+    interval: 1m
+    rules:
+      - uid: ml-app-down
+        title: 앱 다운
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: ${DS_PROMETHEUS_UID}
+            model:
+              refId: A
+              datasource: { type: prometheus, uid: "${DS_PROMETHEUS_UID}" }
+              expr: max(up{job="musicletter"})
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: C
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              datasource: { type: __expr__, uid: __expr__ }
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+        # 시리즈가 아예 없는 것(수집기·서버가 죽음)은 ml-no-data 가 맡는다.
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        annotations:
+          summary: 두 슬롯 모두 /actuator/prometheus 에 응답하지 않는다(2분).
+          description: "서버에서 systemctl status 'musicletter@*' 와 journalctl -u 'musicletter@*' -n 100 을 본다. 수집기(alloy)는 살아 있다."
+        labels:
+          service: musicletter
+          severity: critical
+        isPaused: false
+        notification_settings:
+          receiver: musicletter-discord
+
+      - uid: ml-no-data
+        title: 수집 끊김 (서버·수집기 다운)
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: ${DS_PROMETHEUS_UID}
+            model:
+              refId: A
+              datasource: { type: prometheus, uid: "${DS_PROMETHEUS_UID}" }
+              expr: count(up{job=~"musicletter|integrations/node_exporter"})
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: C
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              datasource: { type: __expr__, uid: __expr__ }
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+        # 데드맨: 시리즈가 5분 넘게 안 오면(instant 조회의 5분 창이 지나면) NoData → 5분 대기 → 경보. 마지막 표본 뒤 10분쯤이다.
+        # Grafana Cloud 쪽에서 평가하므로 서버가 통째로 꺼져도 울린다. 바깥에서 보는 가동 확인(uptime check)을 대신한다.
+        noDataState: Alerting
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: 서버에서 메트릭이 5분 넘게 오지 않는다. 서버·네트워크·alloy 가 죽었을 수 있다.
+          description: "Tailscale 로 접속이 되는지, 되면 systemctl status alloy 를 본다. 전원·인터넷이 끊긴 것이면 복구 뒤 저절로 풀린다."
+        labels:
+          service: musicletter
+          severity: critical
+        isPaused: false
+        notification_settings:
+          receiver: musicletter-discord
+
+      - uid: ml-5xx-ratio
+        title: 5xx 비율 2% 초과
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: ${DS_PROMETHEUS_UID}
+            model:
+              refId: A
+              datasource: { type: prometheus, uid: "${DS_PROMETHEUS_UID}" }
+              # 5분 창에 요청이 10건은 있어야 센다(한두 건으로 비율이 튀지 않게).
+              expr: (sum(rate(http_server_requests_seconds_count{job="musicletter", status=~"5.."}[5m])) / sum(rate(http_server_requests_seconds_count{job="musicletter"}[5m]))) and (sum(rate(http_server_requests_seconds_count{job="musicletter"}[5m])) * 300 >= 10)
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: C
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              datasource: { type: __expr__, uid: __expr__ }
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0.02] }
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: "5xx 응답이 전체의 {{ humanizePercentage $values.A.Value }} 다(5분 창, 5분 지속)."
+          description: "대시보드 '요청' 줄과 Loki {app=\"musicletter\", file=\"app\", level=\"ERROR\"} 를 본다."
+        labels:
+          service: musicletter
+          severity: critical
+        isPaused: false
+        notification_settings:
+          receiver: musicletter-discord
+
+      - uid: ml-p95-slow
+        title: p95 지연 2초 초과
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: ${DS_PROMETHEUS_UID}
+            model:
+              refId: A
+              datasource: { type: prometheus, uid: "${DS_PROMETHEUS_UID}" }
+              # SLO 버킷(application.yml) 경계에 2s 가 있어 2초 넘김 판단은 정확하다.
+              expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job="musicletter", uri!~"/actuator.*"}[5m])))
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: C
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              datasource: { type: __expr__, uid: __expr__ }
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [2] }
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: "요청 p95 가 {{ humanize $values.A.Value }}초다(10분 지속)."
+          description: "대시보드 'p95 지연 (uri 별)' 로 느린 경로를 찾고, Hikari 대기·GC·CPU 를 함께 본다."
+        labels:
+          service: musicletter
+          severity: warning
+        isPaused: false
+        notification_settings:
+          receiver: musicletter-discord
+
+      - uid: ml-hikari-pending
+        title: DB 풀 대기
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: ${DS_PROMETHEUS_UID}
+            model:
+              refId: A
+              datasource: { type: prometheus, uid: "${DS_PROMETHEUS_UID}" }
+              expr: max(hikaricp_connections_pending{job="musicletter"})
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: C
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              datasource: { type: __expr__, uid: __expr__ }
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: "DB 연결을 기다리는 스레드가 5분째 있다({{ $values.A.Value }}개). 풀(10개)이 다 찼다."
+          description: "느린 쿼리나 MySQL 쪽 문제. 대시보드 'Hikari 풀' 과 MySQL 프로세스 목록(SHOW PROCESSLIST)을 본다."
+        labels:
+          service: musicletter
+          severity: warning
+        isPaused: false
+        notification_settings:
+          receiver: musicletter-discord
+
+      - uid: ml-outbox-failed-increase
+        title: 알림 아웃박스 실패 증가
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: ${DS_PROMETHEUS_UID}
+            model:
+              refId: A
+              datasource: { type: prometheus, uid: "${DS_PROMETHEUS_UID}" }
+              # 게이지(FAILED 행 수)가 1시간 전보다 늘었으면.
+              expr: max(ml_outbox_failed{job="musicletter"}) - max(ml_outbox_failed{job="musicletter"} offset 1h)
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: C
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              datasource: { type: __expr__, uid: __expr__ }
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: "재시도를 다 쓴 알림이 1시간 사이 {{ $values.A.Value }}건 늘었다."
+          description: "대시보드 '알림 (채널 · 상태)' 와 '외부 호출' 에서 gmail·kakao 의 error 를 본다. 앱 로그의 OutboxWorker 줄도 본다."
+        labels:
+          service: musicletter
+          severity: warning
+        isPaused: false
+        notification_settings:
+          receiver: musicletter-discord
+
+      - uid: ml-job-daily-stale
+        title: 날마다 도는 잡이 26시간째 성공 없음
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: ${DS_PROMETHEUS_UID}
+            model:
+              refId: A
+              datasource: { type: prometheus, uid: "${DS_PROMETHEUS_UID}" }
+              # 앱의 job 태그는 Prometheus 의 job 라벨과 겹쳐 exported_job 으로 온다. 재시작 뒤에는 Redis 의 값을 게이지로 복원한다(JobRunner).
+              expr: time() - max by (exported_job) (ml_job_last_success_epoch{job="musicletter", exported_job=~"RETENTION|SNAPSHOT_REFRESH|KAKAO_REFRESH|DAILY_METRICS|DISCORD_SUMMARY|DIGEST|TEMP_BLOCK_REMINDER"})
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: C
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              datasource: { type: __expr__, uid: __expr__ }
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [93600] }
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: "잡 {{ $labels.exported_job }} 이 {{ humanizeDuration $values.A.Value }} 동안 성공하지 못했다(하루 한 번 도는 잡)."
+          description: "잡이 실패했으면 앱이 디스코드로 알렸을 것이다. 알림이 없었다면 스케줄러가 멈췄거나 Redis 락이 남은 것이다. 관리 화면의 '지금 실행' 으로 돌려 본다."
+        labels:
+          service: musicletter
+          severity: warning
+        isPaused: false
+        notification_settings:
+          receiver: musicletter-discord
+
+      - uid: ml-job-frequent-stale
+        title: 자주 도는 잡이 30분째 성공 없음
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: ${DS_PROMETHEUS_UID}
+            model:
+              refId: A
+              datasource: { type: prometheus, uid: "${DS_PROMETHEUS_UID}" }
+              # SEAL_OPEN 1분, OUTBOX 10초, QUOTA_MIRROR 10분 간격.
+              expr: time() - max by (exported_job) (ml_job_last_success_epoch{job="musicletter", exported_job=~"SEAL_OPEN|OUTBOX|QUOTA_MIRROR"})
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: C
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              datasource: { type: __expr__, uid: __expr__ }
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [1800] }
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: "잡 {{ $labels.exported_job }} 이 {{ humanizeDuration $values.A.Value }} 동안 성공하지 못했다(분 단위로 도는 잡)."
+          description: "봉인 개봉·알림 발송·쿼터 기록이 멈춘다. 앱 로그에서 'job' 줄과 Redis 상태(/healthz 의 redis)를 본다."
+        labels:
+          service: musicletter
+          severity: warning
+        isPaused: false
+        notification_settings:
+          receiver: musicletter-discord
+
+      - uid: ml-disk-full
+        title: 디스크 85% 초과
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: ${DS_PROMETHEUS_UID}
+            model:
+              refId: A
+              datasource: { type: prometheus, uid: "${DS_PROMETHEUS_UID}" }
+              expr: max by (mountpoint) (1 - node_filesystem_avail_bytes{job="integrations/node_exporter", fstype=~"ext4|xfs|btrfs"} / node_filesystem_size_bytes{job="integrations/node_exporter", fstype=~"ext4|xfs|btrfs"})
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: C
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              datasource: { type: __expr__, uid: __expr__ }
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0.85] }
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: "{{ $labels.mountpoint }} 사용률이 {{ humanizePercentage $values.A.Value }} 다."
+          description: "큰 것부터: /var/backups/musicletter(덤프 7일), /var/log/musicletter(90일), /var/lib/musicletter/cards(2GB 상한), 저널(journalctl --disk-usage), 도커 이미지."
+        labels:
+          service: musicletter
+          severity: warning
+        isPaused: false
+        notification_settings:
+          receiver: musicletter-discord
+
+      - uid: ml-memory-low
+        title: 사용 가능 메모리 10% 미만
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: ${DS_PROMETHEUS_UID}
+            model:
+              refId: A
+              datasource: { type: prometheus, uid: "${DS_PROMETHEUS_UID}" }
+              expr: node_memory_MemAvailable_bytes{job="integrations/node_exporter"} / node_memory_MemTotal_bytes{job="integrations/node_exporter"}
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: C
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              datasource: { type: __expr__, uid: __expr__ }
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [0.1] }
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: "서버의 사용 가능 메모리가 {{ humanizePercentage $values.A.Value }} 뿐이다(10분 지속)."
+          description: "앱은 MemoryMax=1G 로 묶여 있다. free -m 과 대시보드 '메모리' 로 MySQL·다른 서비스를 본다. 더 떨어지면 커널이 큰 프로세스를 죽인다."
+        labels:
+          service: musicletter
+          severity: warning
+        isPaused: false
+        notification_settings:
+          receiver: musicletter-discord

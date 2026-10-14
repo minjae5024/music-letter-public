@@ -13,6 +13,8 @@ import kr.musicletter.infra.redis.RedisCounters;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
@@ -120,6 +122,32 @@ public class JobRunner {
                     lock.unlock(job.name(), token.get());
                 } catch (RuntimeException ignored) {
                     // 락은 TTL로 풀린다.
+                }
+            }
+        }
+    }
+
+    /**
+     * 기동 직후 Redis 에 남은 마지막 성공 시각을 게이지(ml.job.last.success.epoch)로 다시 올린다.
+     * 게이지는 프로세스 안의 값이라 재시작·슬롯 교체 뒤에는 잡이 한 번 돌기 전까지 비어 있는데, 그러면
+     * "오래 성공하지 못함" 경보(deploy/grafana/alerts)가 날마다 도는 잡을 하루 동안 보지 못한다.
+     * Redis 가 없으면 건너뛴다(잡이 성공하면 채워진다).
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void restoreLastSuccessGauges() {
+        for (Job job : Job.values()) {
+            String v;
+            try {
+                v = counters.getString("ml:job:last:" + job.name());
+            } catch (RuntimeException e) {
+                log.warn("job last-success gauges not restored: {}", e.getClass().getSimpleName());
+                return;
+            }
+            if (v != null) {
+                try {
+                    metrics.jobSucceeded(job.name(), Long.parseLong(v));
+                } catch (NumberFormatException ignored) {
+                    // 손으로 넣은 값 등. 다음 성공이 채운다.
                 }
             }
         }
