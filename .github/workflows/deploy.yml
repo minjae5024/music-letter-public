@@ -1,6 +1,7 @@
 # 홈서버 배포. main 에 푸시(머지)되면 자동으로, 또는 수동 실행으로 돈다.
 # 테스트 → jar 빌드 → Tailscale 접속 → jar 업로드 → deploy.sh <커밋>(DB 덤프·헬스 체크·실패 시 되돌림).
-# GitHub 의 production 환경에 필수 검토자를 두면 배포 단계 앞에서 승인을 기다린다(README "배포").
+# 공개 저장소면 production 환경에 필수 검토자를 두어 배포 앞에서 승인을 기다리게 할 수 있다(Free·Pro·Team 의 비공개 저장소는 불가).
+# 서버 준비가 끝나기 전에는 Actions 에서 이 워크플로를 꺼 둔다(Disable workflow, README "배포").
 # 필요한 저장소 Secrets(본인이 GitHub 설정에서 등록, 값은 이 파일에 쓰지 않는다):
 #   TS_OAUTH_CLIENT_ID, TS_OAUTH_SECRET  Tailscale OAuth 클라이언트(태그 tag:ci)
 #   DEPLOY_HOST                          서버의 Tailscale IP 또는 MagicDNS 이름
