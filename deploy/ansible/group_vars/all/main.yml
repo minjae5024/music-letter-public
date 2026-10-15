@@ -38,7 +38,7 @@ ml_deploy_pubkey: ""
 
 # ── 도메인·터널 ──
 # 서비스 호스트 이름(cloudflared ingress 의 hostname). 바꾸지 않으면 cloudflared 영역이 멈춘다.
-ml_domain: musicletter.example.com
+ml_domain: music-letter.cloud
 ml_cloudflared_config: /etc/cloudflared/config.yml
 ml_cloudflared_origin: http://localhost:8080 # nginx(블루그린 전환)로 보낸다. 앱 포트로 직접 보내지 않는다
 # 블록을 쓰기 전 검사 명령(%s 가 임시 파일). 빈 값이면 검사하지 않는다.
