@@ -5,13 +5,13 @@
     name: "{{ ml_packages_app }}"
     state: present
 
-- name: 릴리스 디렉터리(root 755. deploy.sh 가 판을 넣는다)
+- name: 릴리스 디렉터리(root:musicletter 750. deploy.sh 의 install -d 와 같은 권한)
   ansible.builtin.file:
     path: /opt/musicletter/releases
     state: directory
     owner: root
-    group: root
-    mode: "0755"
+    group: "{{ ml_user }}"
+    mode: "0750"
 
 - name: 슬롯 디렉터리(root:musicletter 750)
   ansible.builtin.file:
