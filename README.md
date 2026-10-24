@@ -164,7 +164,7 @@ SSH 터널(관리) ──────┴→ 127.0.0.1:8080 → ml-nginx 172.31.2
 1. 이 PC 준비(WSL Ubuntu 권장): `pipx install ansible`(또는 `pip install ansible`), `cd deploy/ansible && ansible-galaxy collection install -r requirements.yml`(`community.docker` 포함). Windows 에서 Ansible 은 WSL 이나 Docker 안에서만 돈다. Docker 로 돌리면 컨테이너에서 서버의 Tailscale 주소에 닿아야 한다(확인하지 않았다. WSL 을 쓴다).
 2. 인벤토리: `cp inventory.example.yml inventory.yml` 뒤 서버의 Tailscale IP(또는 MagicDNS 이름)와 sudo 가 되는 본인 계정을 넣는다. 이 파일은 저장소에 올라가지 않는다.
 3. 비밀값: `cp vault.example.yml group_vars/all/vault.yml` → DB·Redis 비밀번호를 채운다(`openssl rand -base64 24`) → `ansible-vault encrypt group_vars/all/vault.yml`. 이 값이 ml-mysql·ml-redis 의 앱 사용자 `musicletter` 비밀번호가 되고, 플레이북이 같은 값을 `/etc/musicletter.env`의 `ML_DB_PASSWORD`·`ML_REDIS_PASSWORD`에 넣는다(vault 가 원본, 나머지 값은 본인이 채운다). ml-mysql 사용자 비밀번호는 처음 만들 때만 들어가므로 나중에 바꾸려면 `ml-sql.sh`로 `ALTER USER`도 한다. 고칠 때는 `ansible-vault edit`.
-4. `group_vars/all/main.yml`에서 `ml_domain`(서비스 도메인), `ml_deploy_user`(GitHub Secrets 의 `DEPLOY_USER`와 같게), `ml_deploy_pubkey`(배포 키의 공개 키 한 줄), `ml_runtime`을 채운다. vault 의 `vault_ml_redis_admin_password`는 전환 전 호스트 Redis 의 `default`에 비밀번호가 있을 때만 쓴다.
+4. `group_vars/all/main.yml`에서 `ml_domain`(서비스 도메인), `ml_deploy_user`(GitHub Variables 의 `DEPLOY_USER`와 같게), `ml_deploy_pubkey`(배포 키의 공개 키 한 줄), `ml_runtime`을 채운다. vault 의 `vault_ml_redis_admin_password`는 전환 전 호스트 Redis 의 `default`에 비밀번호가 있을 때만 쓴다.
 5. 실행(두 번째 실행은 `changed=0` 이어야 한다. 한 영역만: `--tags stack` 등 `common docker stack app db redis nginx cloudflared backup observability`):
 
    ```bash

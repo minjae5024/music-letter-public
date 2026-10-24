@@ -40,7 +40,7 @@ ml_required_src:
 
 # ── 계정 ──
 ml_user: musicletter # 서비스 계정(시스템, nologin, 홈 /opt/musicletter)
-ml_deploy_user: deploy # GitHub Actions 가 SSH 로 들어오는 배포 사용자(Secrets 의 DEPLOY_USER 와 같게)
+ml_deploy_user: deploy # GitHub Actions 가 SSH 로 들어오는 배포 사용자(GitHub Variables 의 DEPLOY_USER 와 같게)
 # 배포 사용자의 공개 키 한 줄(DEPLOY_SSH_KEY 의 짝). 비우면 건너뛴다. 공개 키라 vault 에 두지 않는다.
 ml_deploy_pubkey: ""
 
