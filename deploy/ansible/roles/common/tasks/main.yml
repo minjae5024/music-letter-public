@@ -76,6 +76,7 @@
     - deploy.sh
     - backup.sh
     - cutover-to-docker.sh
+    - ml-sql.sh
 
 - name: Sudoers(배포 사용자에게 deploy.sh 만 비밀번호 없이)
   ansible.builtin.copy:

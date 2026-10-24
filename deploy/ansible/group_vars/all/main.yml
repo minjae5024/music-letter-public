@@ -34,6 +34,7 @@ ml_required_src:
   - alloy/config.alloy
   - alloy/secrets.env.example
   - cutover-to-docker.sh
+  - ml-sql.sh
   - docker/compose.yml
   - docker/nginx/musicletter.conf
 
