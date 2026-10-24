@@ -36,7 +36,8 @@
       resetkeys ~ml:* resetchannels +@all -@dangerous +info
   environment: "{{ app_redis_cli_env }}"
   register: app_acl_set
-  failed_when: app_acl_set.rc != 0 or app_acl_set.stdout is not search('^OK')
+  # 확인 모드에서는 명령을 돌리지 않고 빈 stdout 을 돌려주므로 결과를 판정하지 않는다
+  failed_when: not ansible_check_mode and (app_acl_set.rc != 0 or app_acl_set.stdout is not search('^OK'))
   changed_when: true
   no_log: true
   when: ml_manage_redis | bool and not app_acl_ok
