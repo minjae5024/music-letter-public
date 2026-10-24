@@ -1,0 +1,22 @@
+# 컨테이너 프로필(운영: --spring.profiles.active=prod,docker). deploy/docker/compose.yml 의 브리지 네트워크 ml(172.31.240.0/24)에서 돈다.
+# 호스트에서 들어온 요청(cloudflared, 관리용 SSH 터널)은 컨테이너 안에서 모두 게이트웨이 172.31.240.1 에서 온 것으로 보인다.
+# 서브넷을 바꾸면 compose.yml 의 ipam 과 이 파일을 함께 바꾼다(DockerFilesTest 가 둘을 맞춰 본다).
+
+server:
+  tomcat:
+    remoteip:
+      # nginx 컨테이너(172.31.240.10)와 게이트웨이가 붙인 X-Forwarded-For 를 믿는다. 공개 요청은 오른쪽부터 신뢰 프록시를
+      # 건너뛰어 cloudflared 가 넣은 이용자 주소가 원격 주소가 된다(호스트 nginx·루프백 때와 같은 의미).
+      # 관리용 SSH 터널 요청은 XFF 가 게이트웨이뿐이라 원격 주소가 게이트웨이가 된다.
+      internal-proxies: '127\.0\.0\.1|0:0:0:0:0:0:0:1|::1|172\.31\.240\.\d{1,3}'
+
+management:
+  server:
+    # 컨테이너 안에서는 모든 인터페이스에서 듣고, 호스트에는 127.0.0.1 로만 게시한다(compose.yml).
+    address: 0.0.0.0
+
+ml:
+  security:
+    # 관리 화면은 Tailscale 대역 + 게이트웨이(= 호스트에서 연 SSH 터널, 루프백에 해당)에서만 연다.
+    # 터널을 거친 공개 요청은 CF-Connecting-IP 가 있어 AdminAccessFilter 가 그대로 404 로 숨긴다.
+    admin-cidrs: ${ML_ADMIN_CIDRS:100.64.0.0/10,fd7a:115c:a1e0::/48},172.31.240.1/32
