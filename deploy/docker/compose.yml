@@ -1,0 +1,145 @@
+# Music Letter 운영 스택(서버의 /opt/musicletter/docker/compose.yml, 프로젝트 이름 musicletter). Ansible 이 놓고 띄운다.
+#
+#   cloudflared(호스트)·SSH 터널 → 127.0.0.1:8080 → ml-nginx → ml-app-blue / ml-app-green → ml-mysql, ml-redis
+#
+# - 게시 포트는 모두 127.0.0.1 에만 연다. Docker 가 연 포트는 UFW 를 우회하므로 0.0.0.0 으로 열면 바로 바깥에 열린다.
+# - 고정 IP: nginx 업스트림 파일(deploy.sh 가 씀)에 이름 대신 IP 를 써서 재부팅 순서와 무관하게 nginx 가 뜬다.
+#   서브넷은 앱의 docker 프로필(application-docker.yml)의 신뢰 프록시·관리 대역과 맞아야 한다(DockerFilesTest).
+# - 앱 슬롯은 profile "app" 이라 `docker compose up -d`(인프라)로는 뜨지 않는다. deploy.sh 만
+#   `docker compose --profile app up -d --no-deps app-<슬롯>` 으로 띄우고 끈다. 슬롯 이미지는 ML_IMAGE_BLUE/GREEN(deploy.sh 가 넘김).
+# - 비밀값은 이 파일에 없다. /etc/musicletter.env(앱), /etc/musicletter/mysql.env(루트 비밀번호),
+#   redis.conf(ACL, Ansible 템플릿)에 있다. .env(같은 폴더)에는 ML_UID·ML_GID 만 있다.
+name: musicletter
+
+x-app: &app
+  restart: unless-stopped
+  profiles: [app]
+  user: "${ML_UID:?ML_UID}:${ML_GID:?ML_GID}"
+  env_file:
+    - /etc/musicletter.env
+  environment: &app-env
+    # /etc/musicletter.env 의 호스트 주소(127.0.0.1)를 컨테이너 네트워크 주소로 덮는다. 계정·비밀번호는 그대로 쓴다.
+    ML_DB_URL: jdbc:mysql://172.31.240.11:3306/musicletter?connectionTimeZone=UTC&characterEncoding=UTF-8
+    ML_REDIS_HOST: 172.31.240.12
+    ML_REDIS_PORT: "6379"
+  volumes:
+    - /var/log/musicletter:/var/log/musicletter
+    - /var/lib/musicletter:/var/lib/musicletter
+  mem_limit: 1g
+  depends_on:
+    mysql:
+      condition: service_healthy
+      required: false
+    redis:
+      condition: service_healthy
+      required: false
+  stop_grace_period: 40s
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: ml-mysql
+    restart: unless-stopped
+    env_file:
+      - /etc/musicletter/mysql.env
+    environment:
+      TZ: UTC
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --innodb-buffer-pool-size=256M
+      - --binlog-expire-logs-seconds=604800
+      - --skip-name-resolve
+    volumes:
+      - ml-mysql-data:/var/lib/mysql
+    networks:
+      ml:
+        ipv4_address: 172.31.240.11
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: ml-redis
+    restart: unless-stopped
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    env_file:
+      - /etc/musicletter/redis.env
+    volumes:
+      - ./redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - ml-redis-data:/data
+    networks:
+      ml:
+        ipv4_address: 172.31.240.12
+    mem_limit: 384m
+    healthcheck:
+      # REDISCLI_AUTH(redis.env)는 운영용 ACL 사용자 ml-ops 의 비밀번호다.
+      test: ["CMD-SHELL", "redis-cli --user ml-ops --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: ml-nginx
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./nginx/musicletter.conf:/etc/nginx/conf.d/default.conf:ro
+      # 파일이 아니라 폴더를 붙인다. deploy.sh 가 업스트림 파일을 임시 파일 → mv 로 바꾸는데, 파일 하나를 붙이면
+      # 컨테이너가 옛 inode 를 계속 본다.
+      - /opt/musicletter/nginx-upstream:/etc/nginx/ml:ro
+    networks:
+      ml:
+        ipv4_address: 172.31.240.10
+    mem_limit: 128m
+
+  app-blue:
+    <<: *app
+    image: ${ML_IMAGE_BLUE:-ghcr.io/minjae5024/music-letter:unset}
+    container_name: ml-app-blue
+    environment:
+      <<: *app-env
+      ML_PORT: "8083"
+      ML_MANAGEMENT_PORT: "9083"
+    ports:
+      - "127.0.0.1:8083:8083"
+      - "127.0.0.1:9083:9083"
+    networks:
+      ml:
+        ipv4_address: 172.31.240.21
+
+  app-green:
+    <<: *app
+    image: ${ML_IMAGE_GREEN:-ghcr.io/minjae5024/music-letter:unset}
+    container_name: ml-app-green
+    environment:
+      <<: *app-env
+      ML_PORT: "8084"
+      ML_MANAGEMENT_PORT: "9084"
+    ports:
+      - "127.0.0.1:8084:8084"
+      - "127.0.0.1:9084:9084"
+    networks:
+      ml:
+        ipv4_address: 172.31.240.22
+
+networks:
+  ml:
+    name: ml
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.31.240.0/24
+          gateway: 172.31.240.1
+
+volumes:
+  ml-mysql-data:
+    name: ml-mysql-data
+  ml-redis-data:
+    name: ml-redis-data

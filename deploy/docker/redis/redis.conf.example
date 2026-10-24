@@ -1,0 +1,21 @@
+# ml-redis 설정 예시. 실제 파일(/opt/musicletter/docker/redis/redis.conf)은 Ansible 이 vault 값으로 만든다
+# (deploy/ansible/roles/stack/templates/redis.conf.j2). 비밀번호가 들어가므로 저장소·예시에는 실제 값을 넣지 않는다.
+
+# 컨테이너 네트워크(ml)에서만 닿는다. 호스트에 게시하지 않는다.
+bind 0.0.0.0
+port 6379
+protected-mode yes
+
+# 세션·발신 한도·잡 상태를 잃지 않게 AOF 를 켠다(RDB 스냅숏도 기본값대로 둔다).
+appendonly yes
+appendfsync everysec
+dir /data
+
+# 메모리가 차면 쓰기를 거절한다(세션을 조용히 지우지 않는다). 지금 쓰는 양은 수 MB 다.
+maxmemory 256mb
+maxmemory-policy noeviction
+
+# ACL: 기본 사용자는 끈다. 앱은 ml:* 키만, 운영(마이그레이션·백업·헬스체크)은 ml-ops.
+user default off
+user musicletter on ><앱 비밀번호> ~ml:* resetchannels +@all -@dangerous +info
+user ml-ops on ><운영 비밀번호> ~* &* +@all
