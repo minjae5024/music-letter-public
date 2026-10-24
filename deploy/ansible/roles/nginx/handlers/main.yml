@@ -10,5 +10,6 @@
   ansible.builtin.systemd_service:
     name: nginx
     state: reloaded
-  when: not in_container | bool
+  # 확인 모드에서 nginx 를 새로 설치할 예정이면 유닛이 아직 없다(tasks 의 Nginx 서비스와 같은 조건)
+  when: not in_container | bool and not (ansible_check_mode and nginx_pkg is changed)
   listen: Nginx 다시 읽기
