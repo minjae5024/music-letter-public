@@ -178,7 +178,8 @@ class DeployFilesTest {
         String attributes = read(".gitattributes");
         assertThat(attributes).containsPattern("(?m)^/gradlew\\s+text eol=lf$")
                 .containsPattern("(?m)^\\*\\.sh\\s+text eol=lf$")
-                .containsPattern("(?m)^deploy/\\*\\*\\s+text eol=lf$");
+                .containsPattern("(?m)^deploy/\\*\\*\\s+text eol=lf$")
+                .containsPattern("(?m)^/Dockerfile\\s+text eol=lf$");
         for (String file : List.of("gradlew", "deploy/deploy.sh", "deploy/backup.sh", "deploy/test/deploy-sh-test.sh",
                 "deploy/cutover-to-docker.sh", "deploy/test/docker-stack-test.sh", "deploy/test/cutover-test.sh",
                 "deploy/docker/compose.yml", "deploy/docker/nginx/musicletter.conf", "Dockerfile", UNIT, "deploy/slots/blue.env", "deploy/slots/green.env", "deploy/nginx/musicletter.conf",
