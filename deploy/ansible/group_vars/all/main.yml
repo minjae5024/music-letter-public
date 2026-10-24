@@ -50,7 +50,7 @@ ml_first_slot: blue
 # nginx 업스트림 파일의 첫 내용(파일이 없을 때만 쓴다). 그 뒤는 deploy.sh 가 활성 슬롯으로 바꾼다.
 ml_nginx_upstream_initial: "server 127.0.0.1:8083;"
 
-# ── MySQL(홈서버에 이미 있는 8.4, 다른 서비스와 공유. 설치하지 않는다) ──
+# ── MySQL(홈서버에 이미 있는 8.0(2026-10 기준 8.0.46), 다른 서비스와 공유. 설치하지 않는다) ──
 ml_db_name: musicletter
 ml_db_user: musicletter
 # on_create: 처음 만들 때만 비밀번호를 넣는다(두 번째 실행이 바뀌지 않게). 바꾸려면 -e ml_db_update_password=always
@@ -61,7 +61,7 @@ ml_mysql_login_host: ""
 ml_mysql_login_user: ""
 ml_mysql_login_password: ""
 
-# ── Redis(홈서버에 이미 있는 7.4, 다른 서비스와 공유. 설치하지 않는다) ──
+# ── Redis(홈서버에 이미 있는 7.0(2026-10 기준 7.0.15), 다른 서비스와 공유. 설치하지 않는다) ──
 ml_redis_host: 127.0.0.1
 ml_redis_port: 6379
 ml_redis_user: musicletter # ML_REDIS_USER. ml:* 키만 쓰는 ACL 사용자
