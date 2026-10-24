@@ -38,6 +38,7 @@
     owner: root
     group: root
     mode: "0644"
+  register: app_unit
   notify: 앱 유닛 다시 읽기
 
 - name: 유닛 변경을 먼저 반영
@@ -48,7 +49,8 @@
     name: "musicletter@{{ ml_first_slot }}"
     enabled: true
     state: "{{ 'started' if musicletter_start | bool else omit }}"
-  when: not in_container | bool
+  # 확인 모드에서 유닛 파일을 새로 놓을 예정이면 systemd 가 아직 모른다
+  when: not in_container | bool and not (ansible_check_mode and app_unit is changed)
 
 - name: MySQL 스키마·사용자
   ansible.builtin.import_tasks: mysql.yml

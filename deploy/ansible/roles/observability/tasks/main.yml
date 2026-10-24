@@ -19,23 +19,42 @@
     group: root
     mode: "0644"
 
+# 확인 모드(--check)에서는 키·저장소·패키지가 실제로 생기지 않는다. Alloy 가 아직 없는 서버를 확인 모드로 볼 때는
+# 그 뒤 단계(지문 확인·저장소·설치·설정·서비스)를 건너뛰고 알린다. 실제 실행과 Alloy 가 이미 있는 서버에서는 모두 돈다.
+- name: Alloy 설치 여부
+  ansible.builtin.stat:
+    path: /usr/bin/alloy
+  register: observability_alloy_bin
+
+- name: 확인 모드에서 아직 없는 Alloy 표시
+  ansible.builtin.set_fact:
+    observability_preview_only: "{{ ansible_check_mode and not observability_alloy_bin.stat.exists }}"
+
+- name: 확인 모드 안내(Alloy 저장소·설치·설정은 실제 실행에서 확인된다)
+  ansible.builtin.debug:
+    msg: Alloy 가 아직 없어 지문 확인·저장소·설치·설정·서비스 단계는 확인 모드에서 건너뛴다.
+  when: observability_preview_only
+
 - name: 키 지문 읽기(읽기만 하므로 --check 에서도 돈다)
   ansible.builtin.command:
     argv: [gpg, --batch, --quiet, --show-keys, --with-colons, /etc/apt/keyrings/grafana.asc]
   register: observability_key
   changed_when: false
   check_mode: false
+  when: not observability_preview_only
 
 - name: 키 지문 확인(Grafana 가 공개한 지문과 같아야 저장소를 믿는다. fpr 줄 "fpr:::::::::<지문>:" 에서 16진수만 남긴다)
   ansible.builtin.assert:
     that: alloy_apt_key_fingerprint in (observability_key.stdout_lines | select('match', '^fpr:') | map('regex_replace', '[^0-9A-F]', '') | list)
     fail_msg: "/etc/apt/keyrings/grafana.asc 의 지문이 {{ alloy_apt_key_fingerprint }} 가 아니다. apt.grafana.com 에서 키 교체 공지를 확인한다."
     quiet: true
+  when: not observability_preview_only
 
 - name: Python3-debian(deb822_repository 모듈이 쓴다)
   ansible.builtin.apt:
     name: python3-debian
     state: present
+  when: not observability_preview_only
 
 - name: Grafana apt 저장소(/etc/apt/sources.list.d/grafana.sources)
   ansible.builtin.deb822_repository:
@@ -48,6 +67,7 @@
     state: present
     mode: "0644"
   notify: Apt 캐시 갱신
+  when: not observability_preview_only
 
 - name: 저장소 변경을 먼저 반영(새 저장소의 목록을 받는다)
   ansible.builtin.meta: flush_handlers
@@ -56,6 +76,7 @@
   ansible.builtin.apt:
     name: alloy
     state: present
+  when: not observability_preview_only
 
 - name: Alloy 계정을 musicletter(앱 로그)·systemd-journal(저널) 그룹에
   ansible.builtin.user:
@@ -63,6 +84,7 @@
     groups: "{{ [ml_user] + ([] if in_container | bool else ['systemd-journal']) }}"
     append: true
   notify: Alloy 재시작
+  when: not observability_preview_only
 
 - name: Alloy 설정(문법 검사 뒤 넣는다)
   ansible.builtin.copy:
@@ -73,6 +95,7 @@
     mode: "0640"
     validate: alloy fmt %s
   notify: Alloy 재시작
+  when: not observability_preview_only
 
 - name: Alloy 비밀값 파일(없을 때만 예시를 복사. 값은 본인이 채우고 다시 덮어쓰지 않는다)
   ansible.builtin.copy:
@@ -82,6 +105,7 @@
     owner: root
     group: alloy
     mode: "0640"
+  when: not observability_preview_only
 
 - name: Alloy 비밀값 파일 권한(root:alloy 640)
   ansible.builtin.file:
@@ -89,6 +113,7 @@
     owner: root
     group: alloy
     mode: "0640"
+  when: not observability_preview_only
 
 - name: Alloy 유닛 드롭인 디렉터리
   ansible.builtin.file:
@@ -97,6 +122,7 @@
     owner: root
     group: root
     mode: "0755"
+  when: not observability_preview_only
 
 - name: Alloy 유닛 드롭인(secrets.env 를 환경으로 읽는다)
   ansible.builtin.copy:
@@ -111,6 +137,7 @@
   notify:
     - Alloy 유닛 다시 읽기
     - Alloy 재시작
+  when: not observability_preview_only
 
 - name: Alloy 서비스
   ansible.builtin.systemd_service:
@@ -118,4 +145,4 @@
     enabled: true
     state: started
     daemon_reload: true
-  when: not in_container | bool
+  when: (not in_container | bool) and not observability_preview_only

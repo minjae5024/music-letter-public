@@ -5,6 +5,7 @@
   ansible.builtin.apt:
     name: nginx
     state: present
+  register: nginx_pkg
 
 - name: 사이트 설정
   ansible.builtin.copy:
@@ -13,6 +14,7 @@
     owner: root
     group: root
     mode: "0644"
+  register: nginx_site
   notify: Nginx 다시 읽기
 
 - name: 업스트림 파일 첫 값(없을 때만. 그 뒤는 deploy.sh 가 활성 슬롯으로 바꾼다)
@@ -30,6 +32,8 @@
     src: /etc/nginx/sites-available/musicletter
     dest: /etc/nginx/sites-enabled/musicletter
     state: link
+  # 확인 모드에서 사이트 파일이 아직 없으면(만들 예정) 링크 대상을 찾지 못해 실패한다
+  when: not (ansible_check_mode and nginx_site is changed)
   notify: Nginx 다시 읽기
 
 - name: 기본 사이트 끄기(80 포트를 열지 않는다)
@@ -43,4 +47,5 @@
     name: nginx
     enabled: true
     state: started
-  when: not in_container | bool
+  # 확인 모드에서 nginx 를 새로 설치할 예정이면 유닛이 아직 없다
+  when: not in_container | bool and not (ansible_check_mode and nginx_pkg is changed)

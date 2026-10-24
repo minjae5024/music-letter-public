@@ -5,6 +5,7 @@
   ansible.builtin.apt:
     name: "{{ ml_packages_backup }}"
     state: present
+  register: backup_pkgs
 
 - name: 덤프 보관 디렉터리(root 700)
   ansible.builtin.file:
@@ -22,6 +23,7 @@
     owner: root
     group: root
     mode: "0600"
+  register: backup_env
 
 - name: 백업 환경 파일 권한(root 600)
   ansible.builtin.file:
@@ -29,6 +31,8 @@
     owner: root
     group: root
     mode: "0600"
+  # 확인 모드에서 위 복사가 아직 일어나지 않았으면 파일이 없다
+  when: not (ansible_check_mode and backup_env is changed)
 
 - name: Root crontab 의 백업 항목(30 3 * * *)
   ansible.builtin.cron:
@@ -37,3 +41,5 @@
     minute: "30"
     hour: "3"
     job: /opt/musicletter/backup.sh
+  # 확인 모드에서 cron 을 새로 설치할 예정이면 crontab 명령이 아직 없다
+  when: not (ansible_check_mode and backup_pkgs is changed)
