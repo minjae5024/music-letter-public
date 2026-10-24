@@ -90,9 +90,9 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
-      - ./nginx/musicletter.conf:/etc/nginx/conf.d/default.conf:ro
-      # 파일이 아니라 폴더를 붙인다. deploy.sh 가 업스트림 파일을 임시 파일 → mv 로 바꾸는데, 파일 하나를 붙이면
-      # 컨테이너가 옛 inode 를 계속 본다.
+      # 둘 다 파일이 아니라 폴더를 붙인다. Ansible(copy)·deploy.sh(mv)는 파일을 새 inode 로 바꾸는데, 파일 하나를 붙이면
+      # 컨테이너가 옛 inode 를 계속 봐서 reload 해도 바뀐 내용이 들어가지 않는다. conf.d 를 덮으므로 이미지의 default.conf 는 쓰지 않는다.
+      - ./nginx:/etc/nginx/conf.d:ro
       - /opt/musicletter/nginx-upstream:/etc/nginx/ml:ro
     networks:
       ml:

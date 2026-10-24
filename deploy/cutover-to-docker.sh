@@ -25,7 +25,7 @@ SLOTS="$APP_DIR/slots"
 RELEASES="$APP_DIR/releases"
 HOST_UPSTREAM=/etc/nginx/musicletter-upstream.conf
 APP_ENV=/etc/musicletter.env
-BACKUP_DIR=/var/backups/musicletter
+BACKUP_DIR=/var/backups/musicletter-cutover
 DB=musicletter
 TARGET_REDIS_IP=172.31.240.12
 

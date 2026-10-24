@@ -190,7 +190,7 @@ other=$(docker exec ml-redis redis-cli --user ml-ops --no-auth-warning -n 2 EXIS
 expect "ml:* 밖의 키는 옮기지 않는다" test "$other" = 0
 expect "슬롯 기록(slots/blue/IMAGE)" test "$(cat /opt/musicletter/slots/blue/IMAGE)" = "$IMAGE"
 expect "판 기록(releases/CURRENT)" test "$(cat /opt/musicletter/releases/CURRENT)" = "$IMAGE"
-expect "덤프를 보관했다" sh -c 'ls /var/backups/musicletter/ml-cutover-*.sql.gz >/dev/null'
+expect "덤프를 보관했다" sh -c 'ls /var/backups/musicletter-cutover/ml-cutover-*.sql.gz >/dev/null'
 flyway=$(docker exec ml-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT COUNT(*) FROM musicletter.flyway_schema_history WHERE success=1"')
 expect "ml-mysql 에 Flyway 기록이 옮겨졌다($flyway)" test "$flyway" -ge 7
 

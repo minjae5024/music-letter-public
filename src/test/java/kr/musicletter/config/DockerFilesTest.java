@@ -143,9 +143,9 @@ class DockerFilesTest {
                 "proxy_set_header Host $http_host;", "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
                 "proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;", "client_max_body_size 1m;",
                 "access_log off;", "proxy_max_temp_file_size 0;");
-        // deploy.sh 가 업스트림 파일을 mv 로 바꾸므로 파일이 아니라 폴더를 붙여야 nginx 가 새 파일을 본다.
-        assertThat(read(COMPOSE)).contains("- /opt/musicletter/nginx-upstream:/etc/nginx/ml:ro")
-                .doesNotContain("upstream.conf:/");
+        // deploy.sh(mv)·Ansible(copy)이 파일을 새 inode 로 바꾸므로 파일이 아니라 폴더를 붙여야 reload 때 nginx 가 새 내용을 본다.
+        assertThat(read(COMPOSE)).contains("- /opt/musicletter/nginx-upstream:/etc/nginx/ml:ro",
+                "- ./nginx:/etc/nginx/conf.d:ro").doesNotContain("upstream.conf:/", "musicletter.conf:/");
     }
 
     @Test
