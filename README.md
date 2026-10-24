@@ -131,7 +131,7 @@ DB 스키마는 `src/main/resources/db/migration/` 의 V1~V7 이다. V1 은 처�
 
 1. 이 PC 준비(WSL Ubuntu 권장): `pipx install ansible`(또는 `pip install ansible`), `cd deploy/ansible && ansible-galaxy collection install -r requirements.yml`. Windows 에서 Ansible 은 WSL 이나 Docker 안에서만 돈다. Docker 로 돌리면 컨테이너에서 서버의 Tailscale 주소에 닿아야 한다(확인하지 않았다. WSL 을 쓴다).
 2. 인벤토리: `cp inventory.example.yml inventory.yml` 뒤 서버의 Tailscale IP(또는 MagicDNS 이름)와 sudo 가 되는 본인 계정을 넣는다. 이 파일은 저장소에 올라가지 않는다.
-3. 비밀값: `cp vault.example.yml group_vars/all/vault.yml` → DB·Redis 비밀번호를 채운다(`openssl rand -base64 24`) → `ansible-vault encrypt group_vars/all/vault.yml`. 같은 값을 뒤에서 `/etc/musicletter.env`의 `ML_DB_PASSWORD`·`ML_REDIS_PASSWORD`에 넣는다. 고칠 때는 `ansible-vault edit`.
+3. 비밀값: `cp vault.example.yml group_vars/all/vault.yml` → DB·Redis 비밀번호를 채운다(`openssl rand -base64 24`) → `ansible-vault encrypt group_vars/all/vault.yml`. 플레이북이 같은 값을 `/etc/musicletter.env`의 `ML_DB_PASSWORD`·`ML_REDIS_PASSWORD`에 넣는다(vault 가 원본, 나머지 값은 본인이 채운다). 고칠 때는 `ansible-vault edit`.
 4. `group_vars/all/main.yml`에서 `ml_domain`(서비스 도메인), `ml_deploy_user`(GitHub Secrets 의 `DEPLOY_USER`와 같게), `ml_deploy_pubkey`(배포 키의 공개 키 한 줄)를 채운다. Redis 의 `default` 사용자에 비밀번호가 있으면 vault 의 `vault_ml_redis_admin_password`도.
 5. 실행(두 번째 실행은 `changed=0` 이어야 한다. 한 영역만: `--tags nginx` 등 `common app db redis nginx cloudflared backup observability`):
 

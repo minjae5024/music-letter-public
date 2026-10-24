@@ -103,6 +103,22 @@
     mode: "0640"
   when: not common_accounts_pending and not (ansible_check_mode and common_env_file is changed)
 
+# DB·Redis 비밀번호는 플레이북이 만든 계정의 것이라 vault 를 유일한 원본으로 두고 env 파일을 맞춘다.
+# 나머지 값(OAuth·메일 등)은 본인이 채우고 플레이북은 건드리지 않는다. 값이 diff·로그에 나오지 않게 no_log.
+- name: 환경 파일의 DB·Redis 비밀번호(vault 와 같은 값)
+  ansible.builtin.lineinfile:
+    path: /etc/musicletter.env
+    regexp: "^{{ item.key }}="
+    line: "{{ item.key }}={{ item.value }}"
+  loop: >-
+    {{ [{'key': 'ML_DB_PASSWORD', 'value': vault_ml_db_password | default('')},
+        {'key': 'ML_REDIS_PASSWORD', 'value': vault_ml_redis_password | default('')}]
+       | selectattr('value') | list }}
+  loop_control:
+    label: "{{ item.key }}"
+  no_log: true
+  when: not (ansible_check_mode and common_env_file is changed)
+
 - name: 금칙어 운영 목록(이 PC 에 검토한 초안이 있을 때만)
   ansible.builtin.copy:
     src: "{{ ml_banned_words_src }}"
