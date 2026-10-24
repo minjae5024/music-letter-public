@@ -1,7 +1,7 @@
 ---
 # Music Letter 홈서버 구성. 본인 PC(WSL 또는 Docker)에서 Tailscale SSH 로 실행한다(README "서버 준비").
 #   ansible-playbook site.yml --ask-vault-pass     전체. 두 번째 실행은 바뀌는 것이 없어야 한다
-#   ansible-playbook site.yml --tags nginx         한 영역만: common app db redis nginx cloudflared backup observability
+#   ansible-playbook site.yml --tags nginx         한 영역만: common docker stack app db redis nginx cloudflared backup observability
 # 비밀값(vault.example.yml), env 파일 내용, Tailscale 키 만료 해제, Cloudflare DNS 는 본인이 직접 한다.
 - name: Music Letter 서버 구성
   hosts: musicletter
@@ -17,10 +17,17 @@
   roles:
     - role: common
       tags: common
+    - role: docker
+      tags: docker
+    - role: stack
+      tags: stack
+    # 전환 전(systemd)에만: jar 슬롯·호스트 nginx·호스트 MySQL/Redis 계정. 전환 뒤에는 stack 역할이 맡는다.
     - role: app
       tags: app
+      when: ml_runtime == 'systemd'
     - role: nginx
       tags: nginx
+      when: ml_runtime == 'systemd'
     - role: cloudflared
       tags: cloudflared
     - role: backup

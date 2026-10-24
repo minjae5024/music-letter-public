@@ -1,0 +1,100 @@
+---
+# Docker 엔진: Docker 공식 apt 저장소에서 설치한다(Ubuntu 의 docker.io 패키지는 compose 플러그인이 낡았다).
+# 키는 Docker 가 공개한 지문과 같을 때만 믿는다(Grafana 저장소와 같은 방식, observability 역할).
+# 배포 사용자는 docker 그룹에 넣지 않는다(docker 그룹은 root 와 같다). 컨테이너는 root 로 도는 deploy.sh·Ansible 만 다룬다.
+- name: Apt 키 디렉터리
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Docker apt 서명 키
+  ansible.builtin.get_url:
+    url: "{{ docker_apt_key_url }}"
+    dest: /etc/apt/keyrings/docker.asc
+    force: true
+    owner: root
+    group: root
+    mode: "0644"
+
+# 확인 모드(--check)에서는 키·저장소·패키지가 실제로 생기지 않는다. Docker 가 아직 없는 서버를 확인 모드로 볼 때는
+# 그 뒤 단계를 건너뛰고 알린다(Alloy 와 같은 방식). 실제 실행과 Docker 가 이미 있는 서버에서는 모두 돈다.
+- name: Docker 설치 여부
+  ansible.builtin.stat:
+    path: /usr/bin/docker
+  register: docker_bin
+
+- name: 확인 모드에서 아직 없는 Docker 표시
+  ansible.builtin.set_fact:
+    docker_preview_only: "{{ ansible_check_mode and not docker_bin.stat.exists }}"
+
+- name: 확인 모드 안내(Docker 저장소·설치·데몬 설정은 실제 실행에서 확인된다)
+  ansible.builtin.debug:
+    msg: Docker 가 아직 없어 지문 확인·저장소·설치·데몬 설정 단계는 확인 모드에서 건너뛴다.
+  when: docker_preview_only
+
+- name: 키 지문 읽기(읽기만 하므로 --check 에서도 돈다)
+  ansible.builtin.command:
+    argv: [gpg, --batch, --quiet, --show-keys, --with-colons, /etc/apt/keyrings/docker.asc]
+  register: docker_key
+  changed_when: false
+  check_mode: false
+  when: not docker_preview_only
+
+- name: 키 지문 확인(fpr 줄 "fpr:::::::::<지문>:" 에서 16진수만 남긴다)
+  ansible.builtin.assert:
+    that: docker_apt_key_fingerprint in (docker_key.stdout_lines | select('match', '^fpr:') | map('regex_replace', '[^0-9A-F]', '') | list)
+    fail_msg: "/etc/apt/keyrings/docker.asc 의 지문이 {{ docker_apt_key_fingerprint }} 가 아니다. docs.docker.com 의 설치 안내에서 키를 확인한다."
+    quiet: true
+  when: not docker_preview_only
+
+- name: Python3-debian(deb822_repository 모듈이 쓴다)
+  ansible.builtin.apt:
+    name: python3-debian
+    state: present
+  when: not docker_preview_only
+
+- name: Docker apt 저장소(/etc/apt/sources.list.d/docker.sources)
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: deb
+    uris: "{{ docker_apt_uri }}"
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: stable
+    architectures: "{{ docker_apt_arch }}"
+    signed_by: /etc/apt/keyrings/docker.asc
+    state: present
+    mode: "0644"
+  register: docker_repo
+  when: not docker_preview_only
+
+- name: 저장소가 바뀌었으면 목록 갱신
+  ansible.builtin.apt:
+    update_cache: true
+  when: not docker_preview_only and docker_repo is changed
+
+- name: Docker 엔진과 compose 플러그인
+  ansible.builtin.apt:
+    name: "{{ docker_packages }}"
+    state: present
+  when: not docker_preview_only
+
+# 컨테이너 로그(docker logs)가 디스크를 채우지 않게 크기를 묶는다. live-restore: 데몬을 업그레이드·재시작해도 컨테이너는 계속 돈다.
+- name: Docker 데몬 설정(/etc/docker/daemon.json)
+  ansible.builtin.copy:
+    content: "{{ docker_daemon_config | to_nice_json }}\n"
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Docker 재시작
+  when: not docker_preview_only
+
+- name: Docker 서비스
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: true
+    state: started
+  when: not in_container | bool and not docker_preview_only

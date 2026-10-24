@@ -1,0 +1,180 @@
+---
+# 컨테이너 스택(deploy/docker/compose.yml → /opt/musicletter/docker): 파일 배치, 서버에서 한 번 만드는 비밀값,
+# MySQL·Redis 컨테이너와 앱 DB 사용자, ml_runtime 이 docker 일 때 nginx 컨테이너. 앱 슬롯 컨테이너는 deploy.sh 만 다룬다.
+# 전환 전(ml_runtime: systemd)에도 MySQL·Redis 컨테이너는 띄워 둔다(빈 상태, 트래픽 없음). 호스트 nginx 가 127.0.0.1:8080 을
+# 쥐고 있으므로 nginx 컨테이너는 전환 스크립트(cutover-to-docker.sh)가 처음 띄우고, 그 뒤 ml_runtime: docker 로 관리한다.
+- name: 스택 폴더
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ stack_dir }}"
+    - "{{ stack_dir }}/nginx"
+    - "{{ stack_upstream_dir }}"
+
+# redis.conf 에는 비밀번호가 있고 컨테이너의 redis 사용자(uid 999)가 읽어야 한다. 호스트에서 uid 999 는 다른 계정
+# (홈서버에서는 dnsmasq)이라 폴더를 root 만 지나가게 막는다. 컨테이너는 bind mount 로 파일을 직접 받아 폴더 권한과 상관없다.
+- name: Redis 설정 폴더(root 700)
+  ansible.builtin.file:
+    path: "{{ stack_dir }}/redis"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Compose 파일
+  ansible.builtin.copy:
+    src: "{{ ml_deploy_src }}/docker/compose.yml"
+    dest: "{{ stack_dir }}/compose.yml"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: 스택 다시 맞추기
+
+- name: Nginx 컨테이너 사이트 설정
+  ansible.builtin.copy:
+    src: "{{ ml_deploy_src }}/docker/nginx/musicletter.conf"
+    dest: "{{ stack_dir }}/nginx/musicletter.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Nginx 컨테이너 다시 읽기
+
+- name: 업스트림 파일 첫 값(없을 때만. 그 뒤는 deploy.sh 가 활성 슬롯으로 바꾼다)
+  ansible.builtin.copy:
+    content: "server {{ stack_first_upstream }};\n"
+    dest: "{{ stack_upstream_dir }}/upstream.conf"
+    force: false
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: 서비스 계정 musicletter 의 uid·gid(앱 컨테이너가 그 사용자로 돌아 로그·자료 권한이 호스트와 같다)
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ ml_user }}"
+  # 새 서버의 확인 모드에서는 계정이 아직 없다(common 역할이 만들 예정).
+  when: not (common_accounts_pending | default(false))
+
+- name: Compose 변수 파일(.env, 비밀값 없음)
+  ansible.builtin.copy:
+    content: |
+      # ansible 이 만든다(deploy/ansible/roles/stack). 앱 슬롯 컨테이너의 실행 사용자.
+      ML_UID={{ ansible_facts.getent_passwd[ml_user][1] }}
+      ML_GID={{ ansible_facts.getent_passwd[ml_user][2] }}
+    dest: "{{ stack_dir }}/.env"
+    owner: root
+    group: root
+    mode: "0644"
+  when: not (common_accounts_pending | default(false))
+
+# 컨테이너 운영 비밀값은 서버에서 한 번 만들고 다시 덮어쓰지 않는다(force: false). 앱이 쓰는 비밀번호(DB·Redis 의
+# musicletter)는 vault 값 그대로이고, 여기서 만드는 것은 사람이 쓰지 않는 MySQL root 와 Redis 운영 사용자(ml-ops) 비밀번호다.
+- name: MySQL root 비밀번호(/etc/musicletter/mysql.env, 없을 때만 만든다)
+  ansible.builtin.copy:
+    content: "MYSQL_ROOT_PASSWORD={{ lookup('ansible.builtin.password', '/dev/null', length=40, chars=['ascii_letters', 'digits']) }}\n"
+    dest: /etc/musicletter/mysql.env
+    force: false
+    owner: root
+    group: root
+    mode: "0600"
+  register: stack_mysql_env
+  no_log: true
+
+- name: Redis 운영 사용자 비밀번호(/etc/musicletter/redis.env, 없을 때만 만든다. redis-cli 가 REDISCLI_AUTH 로 읽는다)
+  ansible.builtin.copy:
+    content: "REDISCLI_AUTH={{ lookup('ansible.builtin.password', '/dev/null', length=40, chars=['ascii_letters', 'digits']) }}\n"
+    dest: /etc/musicletter/redis.env
+    force: false
+    owner: root
+    group: root
+    mode: "0600"
+  register: stack_redis_env
+  no_log: true
+
+# 확인 모드에서 위 파일을 새로 만들 예정이면 아직 읽을 수 없다. 그때만 그 값을 쓰는 단계를 건너뛴다.
+- name: 확인 모드에서 아직 없는 비밀값·Docker 표시
+  ansible.builtin.set_fact:
+    stack_preview_only: >-
+      {{ ansible_check_mode and (stack_redis_env is changed or stack_mysql_env is changed
+         or (docker_preview_only | default(false))) }}
+
+- name: 확인 모드 안내(Redis 설정·컨테이너·DB 사용자는 실제 실행에서 확인된다)
+  ansible.builtin.debug:
+    msg: 비밀값 파일이나 Docker 가 아직 없어 Redis 설정·컨테이너·DB 사용자 단계는 확인 모드에서 건너뛴다.
+  when: stack_preview_only
+
+- name: Redis 운영 사용자 비밀번호 읽기
+  ansible.builtin.slurp:
+    src: /etc/musicletter/redis.env
+  register: stack_redis_env_raw
+  no_log: true
+  when: not stack_preview_only
+
+- name: Redis 설정(ACL 포함. 컨테이너의 redis 사용자 uid 999 만 읽는다)
+  ansible.builtin.template:
+    src: redis.conf.j2
+    dest: "{{ stack_dir }}/redis/redis.conf"
+    owner: "{{ stack_redis_uid }}"
+    group: "{{ stack_redis_gid }}"
+    mode: "0600"
+  vars:
+    stack_redis_ops_password: >-
+      {{ (stack_redis_env_raw.content | b64decode | regex_search('^REDISCLI_AUTH=(.*)$', '\1', multiline=True))[0] }}
+  no_log: true
+  notify: Redis 컨테이너 재시작
+  when: not stack_preview_only
+
+- name: MySQL·Redis 컨테이너(없으면 받아서 띄우고 healthy 까지 기다린다)
+  community.docker.docker_compose_v2:
+    project_src: "{{ stack_dir }}"
+    services: [mysql, redis]
+    state: present
+    pull: missing
+    wait: true
+    wait_timeout: 300
+  when: not stack_preview_only and not in_container | bool
+
+- name: 앱 DB 와 사용자가 있는지(읽기만 하므로 --check 에서도 돈다)
+  ansible.builtin.command:
+    argv: [docker, exec, -i, "{{ stack_mysql_container }}", sh, -c, 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -N']
+    stdin: >-
+      SELECT CONCAT((SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = '{{ ml_db_name }}'),
+      ':', (SELECT COUNT(*) FROM mysql.user WHERE user = '{{ ml_db_user }}' AND host = '{{ stack_db_host }}'));
+  register: stack_db_state
+  changed_when: false
+  check_mode: false
+  when: not stack_preview_only and not in_container | bool
+
+# 권한 목록은 예전 호스트 MySQL(deploy/db-init.sql, app 역할)과 같다. 사용자는 컨테이너 네트워크(172.31.240.%)에서만 붙는다.
+# 비밀번호는 처음 만들 때만 넣는다(바꾸려면 컨테이너에서 ALTER USER 를 직접 한다).
+- name: 앱 DB 와 사용자 만들기(없을 때만)
+  ansible.builtin.command:
+    argv: [docker, exec, -i, "{{ stack_mysql_container }}", sh, -c, 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot']
+    stdin: |
+      CREATE DATABASE IF NOT EXISTS {{ ml_db_name }} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+      CREATE USER IF NOT EXISTS '{{ ml_db_user }}'@'{{ stack_db_host }}' IDENTIFIED BY '{{ vault_ml_db_password }}';
+      GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES ON {{ ml_db_name }}.* TO '{{ ml_db_user }}'@'{{ stack_db_host }}';
+  no_log: true
+  changed_when: true
+  when: not stack_preview_only and not in_container | bool and stack_db_state.stdout | trim != '1:1'
+
+# 전환 뒤에는 호스트 nginx 가 127.0.0.1:8080 을 놓아야 nginx 컨테이너가 게시할 수 있다(전환 스크립트가 이미 했으면 그대로).
+- name: 호스트 nginx 정지·비활성(전환 뒤)
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: stopped
+    enabled: false
+  failed_when: false
+  when: ml_runtime == 'docker' and not in_container | bool
+
+- name: Nginx 컨테이너(전환 뒤, ml_runtime 이 docker 일 때)
+  community.docker.docker_compose_v2:
+    project_src: "{{ stack_dir }}"
+    services: [nginx]
+    state: present
+    pull: missing
+  when: ml_runtime == 'docker' and not stack_preview_only and not in_container | bool

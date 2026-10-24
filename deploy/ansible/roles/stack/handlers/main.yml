@@ -1,0 +1,31 @@
+---
+# MySQL·Redis(그리고 전환 뒤 nginx) 컨테이너를 바뀐 compose.yml 에 맞춘다. 앱 슬롯은 profile "app" 이라 건드리지 않는다.
+- name: 스택 다시 맞추기
+  community.docker.docker_compose_v2:
+    project_src: "{{ stack_dir }}"
+    services: "{{ ['mysql', 'redis'] + (['nginx'] if ml_runtime == 'docker' else []) }}"
+    state: present
+    wait: true
+  when: not in_container | bool
+
+- name: Redis 컨테이너 재시작
+  community.docker.docker_compose_v2:
+    project_src: "{{ stack_dir }}"
+    services: [redis]
+    state: restarted
+    wait: true
+  when: not in_container | bool
+
+- name: Nginx 컨테이너 설정 검사
+  ansible.builtin.command:
+    argv: [docker, exec, "{{ stack_nginx_container }}", nginx, -t]
+  changed_when: false
+  when: ml_runtime == 'docker' and not in_container | bool
+  listen: Nginx 컨테이너 다시 읽기
+
+- name: Nginx 컨테이너 다시 읽기(reload)
+  ansible.builtin.command:
+    argv: [docker, exec, "{{ stack_nginx_container }}", nginx, -s, reload]
+  changed_when: true
+  when: ml_runtime == 'docker' and not in_container | bool
+  listen: Nginx 컨테이너 다시 읽기

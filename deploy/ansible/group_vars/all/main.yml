@@ -12,6 +12,10 @@ ml_manage_redis: "{{ not in_container | bool }}"
 ml_manage_cloudflared: "{{ not in_container | bool }}"
 # 첫 서버에는 jar 가 없어 musicletter@blue 를 enable 만 한다(첫 deploy.sh 가 띄운다). 재구성 뒤 바로 띄우려면 true.
 musicletter_start: false
+# 앱이 도는 방식. systemd: jar + musicletter@<슬롯> + 호스트 nginx·MySQL·Redis(전환 전). docker: 컨테이너 스택
+# (deploy/docker/compose.yml). 전환 날 cutover-to-docker.sh 로 옮긴 뒤 docker 로 바꾸고 플레이북을 다시 돌린다.
+# 전환 전에도 docker·stack 역할은 MySQL·Redis 컨테이너를 빈 채로 띄워 둔다(트래픽 없음).
+ml_runtime: systemd
 
 # ── 설치 원본 ──
 # 서버에 넣을 파일이 있는 deploy/ 폴더(이 플레이북의 상위). 다른 사본을 쓰려면 바꾼다.
@@ -29,6 +33,9 @@ ml_required_src:
   - nginx/musicletter.conf
   - alloy/config.alloy
   - alloy/secrets.env.example
+  - cutover-to-docker.sh
+  - docker/compose.yml
+  - docker/nginx/musicletter.conf
 
 # ── 계정 ──
 ml_user: musicletter # 서비스 계정(시스템, nologin, 홈 /opt/musicletter)
@@ -49,6 +56,38 @@ ml_slots: [blue, green]
 ml_first_slot: blue
 # nginx 업스트림 파일의 첫 내용(파일이 없을 때만 쓴다). 그 뒤는 deploy.sh 가 활성 슬롯으로 바꾼다.
 ml_nginx_upstream_initial: "server 127.0.0.1:8083;"
+
+# ── Docker 엔진(docker 역할) ──
+# 키 주소·저장소는 Docker 문서(engine/install/ubuntu) 그대로. 지문은 Docker 가 공개한 저장소 서명 키다. 다르면 설치 전에 멈춘다.
+docker_apt_key_url: https://download.docker.com/linux/ubuntu/gpg
+docker_apt_key_fingerprint: 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+docker_apt_uri: https://download.docker.com/linux/ubuntu
+docker_apt_arch: "{{ 'arm64' if ansible_facts['architecture'] == 'aarch64' else 'amd64' }}"
+docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+docker_daemon_config:
+  log-driver: json-file
+  log-opts:
+    max-size: 10m
+    max-file: "3"
+  live-restore: true
+
+# ── 컨테이너 스택(stack 역할, deploy/docker/compose.yml) ──
+# 주소·이름은 compose.yml·deploy.sh·application-docker.yml 과 같아야 한다(DockerFilesTest).
+stack_dir: /opt/musicletter/docker
+stack_upstream_dir: /opt/musicletter/nginx-upstream
+stack_first_upstream: 172.31.240.21:8083
+stack_mysql_container: ml-mysql
+stack_nginx_container: ml-nginx
+# 앱 DB 사용자는 컨테이너 네트워크에서만 붙는다.
+stack_db_host: 172.31.240.%
+# redis:7.4-alpine 의 redis 사용자. 비밀번호가 든 redis.conf 를 이 사용자만 읽게 한다(600).
+stack_redis_uid: 999
+stack_redis_gid: 1000
 
 # ── MySQL(홈서버에 이미 있는 8.0(2026-10 기준 8.0.46), 다른 서비스와 공유. 설치하지 않는다) ──
 ml_db_name: musicletter

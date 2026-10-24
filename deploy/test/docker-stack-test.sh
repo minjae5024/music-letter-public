@@ -53,7 +53,7 @@ printf 'MYSQL_ROOT_PASSWORD=%s\n' "$ROOT_PW" > /etc/musicletter/mysql.env
 printf 'REDISCLI_AUTH=%s\n' "$OPS_PW" > /etc/musicletter/redis.env
 sed -e "s/<앱 비밀번호>/$REDIS_PW/" -e "s/<운영 비밀번호>/$OPS_PW/" "$SRC/deploy/docker/redis/redis.conf.example" \
   > /opt/musicletter/docker/redis/redis.conf
-chmod 644 /opt/musicletter/docker/redis/redis.conf
+chown 999:1000 /opt/musicletter/docker/redis/redis.conf && chmod 600 /opt/musicletter/docker/redis/redis.conf && chmod 700 /opt/musicletter/docker/redis
 cat > /etc/musicletter.env <<EOF
 ML_BASE_URL=https://ml.example.test
 ML_CONTACT_EMAIL=contact@example.test
@@ -135,6 +135,9 @@ noauth=$(docker exec ml-redis sh -c 'REDISCLI_AUTH= redis-cli ping 2>&1' || true
 expect "Redis default 사용자는 꺼져 있다($noauth)" sh -c "! echo \"$noauth\" | grep -q PONG"
 outside=$(docker exec ml-redis sh -c "redis-cli --user musicletter --pass '$REDIS_PW' --no-auth-warning set other:x 1 2>&1" || true)
 expect "앱 Redis 사용자는 ml:* 밖의 키를 못 쓴다" grep -q NOPERM <<<"$outside"
+adduser -S -u 999 -H uid999 2>/dev/null || true
+expect "호스트의 uid 999(컨테이너 redis 와 같은 번호, 홈서버의 dnsmasq)는 redis.conf 를 못 읽는다" \
+  sh -c "! su -s /bin/sh uid999 -c 'cat /opt/musicletter/docker/redis/redis.conf' >/dev/null 2>&1"
 expect "앱 로그 파일이 호스트 musicletter(997) 소유" test "$(stat -c %u /var/log/musicletter/app.log 2>/dev/null)" = 997
 
 echo

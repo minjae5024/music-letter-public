@@ -6,3 +6,5 @@ collections:
     version: ">=5.0.0"
   - name: ansible.posix # authorized_key
     version: ">=1.5.0"
+  - name: community.docker # docker_compose_v2(컨테이너 스택)
+    version: ">=4.0.0"
