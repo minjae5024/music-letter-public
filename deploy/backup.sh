@@ -8,7 +8,7 @@
 # pre-deploy: 덤프만 로컬에 남기고 올리지 않는다. 마이그레이션 실패 때 몇 분 안에 쓰는 복구용이고,
 #   Google 쪽 장애나 설정 누락으로 배포가 막히지 않게 한다. 덤프가 실패하면 0 이 아닌 값으로 끝나
 #   deploy.sh 가 아무것도 바꾸지 않고 멈춘다.
-# Redis는 세션·캐시·카운터뿐이라 백업하지 않는다. 복원 절차는 README "백업 복원".
+# Redis는 세션·캐시·카운터뿐이라 백업하지 않는다(ml-redis 는 AOF 로 재시작을 견딘다). 복원 절차는 README "백업 복원".
 #
 # 설정: /etc/musicletter-backup.env(root:root 600, 예시 deploy/backup.env.example). 디스코드 웹훅은
 # /etc/musicletter.env 의 ML_DISCORD_WEBHOOK_URL 을 같이 쓴다. 두 파일 모두 source 하지 않고 필요한 키만 읽는다
@@ -20,6 +20,7 @@ DIR=/var/backups/musicletter
 APP_ENV=/etc/musicletter.env
 BACKUP_ENV=/etc/musicletter-backup.env
 BANNED=/var/lib/musicletter/banned-words.txt
+MYSQL_CONTAINER=ml-mysql
 LOCAL_DAYS=7
 REMOTE_DAYS=30
 
@@ -125,7 +126,10 @@ fi
 # pipefail 로 mysqldump 실패도 잡고, 압축이 온전한지와 마지막 줄(-- Dump completed)까지 확인한다.
 STAGE=dump
 TMP="$DIR/.$NAME.tmp"
-mysqldump --single-transaction --routines --no-tablespaces musicletter | gzip > "$TMP"
+# MySQL 은 컨테이너(ml-mysql, deploy/docker/compose.yml)다. 루트 비밀번호는 그 컨테이너의 환경(MYSQL_ROOT_PASSWORD)에 있고,
+# 명령줄(-p)이 아니라 MYSQL_PWD 로 넘긴다(컨테이너 프로세스의 인자는 호스트 ps 에 보인다).
+docker exec "$MYSQL_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --routines --no-tablespaces musicletter' \
+  | gzip > "$TMP"
 gzip -t "$TMP"
 last="$(gzip -dc "$TMP" | tail -n 1)"
 if [[ "$last" != "-- Dump completed"* ]]; then

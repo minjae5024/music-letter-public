@@ -1,5 +1,9 @@
 # 홈서버 배포. main 에 푸시(머지)되면 자동으로, 또는 수동 실행으로 돈다.
-# 테스트 → jar 빌드 → Tailscale 접속 → jar 업로드 → deploy.sh <커밋>(DB 덤프·헬스 체크·실패 시 되돌림).
+# 테스트 → jar 빌드 → 이미지 빌드·GHCR push(ghcr.io/minjae5024/music-letter:<커밋 12자리>) → Tailscale 접속
+#   → deploy.sh <커밋>(이미지 pull·DB 덤프·헬스 체크·실패 시 되돌림, 컨테이너 블루그린).
+# 서버에는 레지스트리 토큰을 두지 않는다: 이 실행의 GITHUB_TOKEN 을 SSH 의 stdin 으로 deploy.sh 에 넘기고,
+#   deploy.sh 가 로그인 → pull → 로그아웃한다(명령줄 인자로 넘기지 않으므로 서버의 ps·로그에 남지 않는다).
+# 수동 실행의 mode=pull 은 이미지만 서버에 받아 둔다(슬롯·nginx 그대로). 컨테이너 전환(cutover) 전에 쓴다.
 # 공개 저장소면 production 환경에 필수 검토자를 두어 배포 앞에서 승인을 기다리게 할 수 있다(Free·Pro·Team 의 비공개 저장소는 불가).
 # 서버 준비가 끝나기 전에는 Actions 에서 이 워크플로를 꺼 둔다(Disable workflow, README "배포").
 # 필요한 저장소 Secrets(본인이 GitHub 설정에서 등록, 값은 이 파일에 쓰지 않는다):
@@ -14,6 +18,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "deploy: 블루그린 배포, pull: 이미지만 서버에 받아 둔다"
+        type: choice
+        options: [deploy, pull]
+        default: deploy
 
 concurrency:
   group: deploy-home
@@ -21,6 +31,10 @@ concurrency:
 
 permissions:
   contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/minjae5024/music-letter
 
 jobs:
   deploy:
@@ -47,6 +61,25 @@ jobs:
       - name: Build and test
         run: bash ./gradlew build --console=plain
 
+      - name: Tag
+        id: tag
+        run: echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 이미지는 jar 를 그대로 넣는다(Dockerfile). source 레이블이 패키지를 이 저장소에 잇는다(비공개 저장소면 패키지도 비공개).
+      - name: Build and push image
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            -t "$IMAGE:${{ steps.tag.outputs.tag }}" .
+          docker push "$IMAGE:${{ steps.tag.outputs.tag }}"
+
       - name: Connect to Tailscale
         uses: tailscale/github-action@v3
         with:
@@ -64,13 +97,18 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
 
-      - name: Upload jar and switch
+      - name: Pull on server and switch
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
           USER_NAME: ${{ secrets.DEPLOY_USER }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODE: ${{ inputs.mode || 'deploy' }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          scp -i ~/.ssh/deploy_key build/libs/musicletter.jar "$USER_NAME@$HOST:/opt/musicletter/incoming/musicletter.jar.new"
-          ssh -i ~/.ssh/deploy_key "$USER_NAME@$HOST" "sudo /opt/musicletter/deploy.sh ${GITHUB_SHA::12}"
+          if [ "$MODE" = pull ]; then args="pull $TAG"; else args="$TAG"; fi
+          printf '%s\n%s\n' "$REGISTRY_USER" "$REGISTRY_TOKEN" \
+            | ssh -i ~/.ssh/deploy_key "$USER_NAME@$HOST" "sudo /opt/musicletter/deploy.sh $args"
 
       - name: Clean up key
         if: always()

@@ -149,21 +149,23 @@ class DeployFilesTest {
 
         String activate = function(deploy, "activate");
         assertThat(activate.indexOf("wait_healthy")).isNotNegative().isLessThan(activate.indexOf("switch_upstream"));
-        assertThat(activate.indexOf("switch_upstream")).isLessThan(activate.indexOf("systemctl stop \"musicletter@$old\""));
+        assertThat(activate.indexOf("switch_upstream")).isLessThan(activate.indexOf("stop_slot \"$old\""));
         String switching = function(deploy, "switch_upstream");
-        assertThat(switching.indexOf("nginx -t")).isNotNegative().isLessThan(switching.indexOf("nginx -s reload"));
-        // 배포는 덤프 → 설치 → activate 순서다.
+        assertThat(switching.indexOf("docker exec \"$NGINX\" nginx -t")).isNotNegative()
+                .isLessThan(switching.indexOf("docker exec \"$NGINX\" nginx -s reload"));
+        // 배포는 이미지 준비 → 덤프 → 기록 → activate 순서다.
         String deployNew = function(deploy, "deploy_new");
-        assertThat(deployNew.indexOf("backup.sh\" pre-deploy")).isNotNegative()
-                .isLessThan(deployNew.indexOf("stage_jar"));
-        assertThat(deployNew.indexOf("stage_jar")).isLessThan(deployNew.indexOf("activate "));
+        assertThat(deployNew.indexOf("prepare_image")).isNotNegative()
+                .isLessThan(deployNew.indexOf("backup.sh\" pre-deploy"));
+        assertThat(deployNew.indexOf("backup.sh\" pre-deploy")).isLessThan(deployNew.indexOf("stage \""));
+        assertThat(deployNew.indexOf("stage \"")).isLessThan(deployNew.indexOf("activate "));
 
         // if·|| 안에서 부른 함수에서는 bash 가 set -e 를 끄므로, set -e 는 맨 위 한 번뿐이고 함수는 반환값으로 올린다.
         assertThat(deploy.lines().filter(l -> l.strip().startsWith("set -e")).toList())
                 .containsExactly("set -euo pipefail");
-        // 슬롯 포트는 유닛 템플릿과 같은 파일(/etc/musicletter/<슬롯>.env)에서 읽는다.
-        assertThat(deploy).contains("SLOT_ENV_DIR=\"$ROOT/etc/musicletter\"", "slot_env blue ML_PORT",
-                "slot_env green ML_PORT", "UPSTREAM=\"$ROOT/etc/nginx/musicletter-upstream.conf\"");
+        // 업스트림 파일은 ml-nginx 가 폴더째 붙인 곳에 있다(슬롯 주소가 compose.yml 과 같은지는 DockerFilesTest).
+        assertThat(deploy).contains("UPSTREAM=\"$APP_DIR/nginx-upstream/upstream.conf\"", "NGINX=ml-nginx",
+                "COMPOSE_FILE=\"$APP_DIR/docker/compose.yml\"");
         assertThat(deploy).contains("flock -n", "DEPLOY OK", "DEPLOY FAILED", "ROLLBACK OK", "ROLLBACK FAILED",
                 "export LC_ALL=C");
         // bash 테스트가 바꾸는 줄.
@@ -178,7 +180,8 @@ class DeployFilesTest {
                 .containsPattern("(?m)^\\*\\.sh\\s+text eol=lf$")
                 .containsPattern("(?m)^deploy/\\*\\*\\s+text eol=lf$");
         for (String file : List.of("gradlew", "deploy/deploy.sh", "deploy/backup.sh", "deploy/test/deploy-sh-test.sh",
-                UNIT, "deploy/slots/blue.env", "deploy/slots/green.env", "deploy/nginx/musicletter.conf",
+                "deploy/cutover-to-docker.sh", "deploy/test/docker-stack-test.sh", "deploy/test/cutover-test.sh",
+                "deploy/docker/compose.yml", "deploy/docker/nginx/musicletter.conf", "Dockerfile", UNIT, "deploy/slots/blue.env", "deploy/slots/green.env", "deploy/nginx/musicletter.conf",
                 "deploy/cloudflared-ingress.yml", "deploy/musicletter.env.example", "deploy/backup.env.example")) {
             assertThat(read(file)).as(file).doesNotContain("\r");
         }
@@ -202,7 +205,12 @@ class DeployFilesTest {
 
     @Test
     void 배포는_커밋을_넘기고_스크립트는_되돌리기와_배포_전_덤프를_한다() throws IOException {
-        assertThat(read(".github/workflows/deploy.yml")).contains("sudo /opt/musicletter/deploy.sh ${GITHUB_SHA::12}");
+        String workflow = read(".github/workflows/deploy.yml");
+        assertThat(workflow).contains("echo \"tag=${GITHUB_SHA::12}\"", "sudo /opt/musicletter/deploy.sh $args",
+                "args=\"$TAG\"", "args=\"pull $TAG\"");
+        // 레지스트리 토큰은 SSH 의 stdin 으로만 넘긴다(서버의 명령줄·ps·로그에 남지 않게).
+        assertThat(workflow).contains("printf '%s\\n%s\\n' \"$REGISTRY_USER\" \"$REGISTRY_TOKEN\"", "packages: write")
+                .doesNotContainPattern("deploy\\.sh[^\\n]*REGISTRY_TOKEN");
         String deploy = read("deploy/deploy.sh");
         assertThat(deploy).contains("backup.sh\" pre-deploy", "rollback)", "ROLLBACK OK", "ROLLBACK FAILED");
         assertThat(read("deploy/backup.sh")).contains("pre-deploy)");
@@ -228,8 +236,9 @@ class DeployFilesTest {
 
         assertThat(lines).contains("set -euo pipefail");
         int dump = firstLine(lines, "mysqldump ");
-        // 덤프는 임시 파일로만 받는다(실패하면 반쪽 파일이 백업 이름으로 남지 않게).
-        assertThat(lines.get(dump)).endsWith("| gzip > \"$TMP\"");
+        // 덤프는 임시 파일로만 받는다(실패하면 반쪽 파일이 백업 이름으로 남지 않게). 줄 이음(\)은 다음 줄과 붙여 본다.
+        String dumpCommand = lines.get(dump).endsWith("\\") ? lines.get(dump) + " " + lines.get(dump + 1) : lines.get(dump);
+        assertThat(dumpCommand).endsWith("| gzip > \"$TMP\"");
         assertThat(firstLine(lines, "gzip -t \"$TMP\"")).isGreaterThan(dump);
         assertThat(firstLine(lines, "mv -f \"$TMP\" \"$DIR/$NAME\"")).isGreaterThan(firstLine(lines, "-- Dump completed"));
         // 서버 보관 7일(처리방침). -mtime 은 날 수를 내림하므로 분 단위로 센다.
