@@ -31,6 +31,7 @@
 서버: Java 21, Spring Boot 4.1 (MVC, Security, Session/Redis, Data JPA, Flyway, Mail, Actuator), MySQL 8.4, Redis 7.4, Gradle 9.5.
 화면: React 19, TypeScript, Vite 7, react-router 7, lucide-react(`frontend/`). Node 22 이상과 npm이 필요하다.
 테스트는 JUnit 6, Testcontainers(MySQL·Redis), GreenMail, MockRestServiceServer를 쓴다.
+운영: Docker 컨테이너(앱 이미지 `Dockerfile`, 스택 `deploy/docker/compose.yml`: 앱 블루·그린, nginx 1.27, MySQL 8.4, Redis 7.4), 이미지 저장소 GHCR, 서버 구성 Ansible, 관측 Grafana Alloy. 운영 MySQL·Redis 도 테스트와 같은 판이다.
 
 서버와 화면이 나뉘는 방식:
 
@@ -82,10 +83,11 @@ http://localhost:5173 이 Vite 개발 서버이고 `/api` 등은 8083 으로 넘
 ./gradlew build
 ```
 
-- `test`: 도메인 규칙, 필터, 암호화, URL 파서, 카드 렌더러, 외부 API 어댑터(가짜 HTTP 서버), 설정 검사, 유튜브 정책 점검(`frontend/src` 정적 검사), 배포 파일 점검(systemd 종료 시간·메모리 상한, 줄 끝, 워크플로), 긴급 정지 동작. Docker가 필요 없다.
-- `integrationTest`(Docker 필요): 실제 MySQL·Redis 컨테이너로 보내기 흐름(순번 동시성·발신과 공개가 겹칠 때의 편지 수·멱등·발신 제한·차단·받기 멈춤), 알림 아웃박스(GreenMail·가짜 카카오, 박스별 묶음), 봉인·보관·스냅샷 갱신·지표·탈퇴, 관리자 조치(삭제·정지·발신자 차단·임시조치 안내), 뼈대 HTML 과 JSON API(MockMvc), 내장 서버(프록시 헤더·쿠키·오류 화면·정적 캐시)를 확인한다.
+- `test`: 도메인 규칙, 필터, 암호화, URL 파서, 카드 렌더러, 외부 API 어댑터(가짜 HTTP 서버), 설정 검사, 유튜브 정책 점검(`frontend/src` 정적 검사), 배포 파일 점검(`DeployFilesTest`: 배포·백업 스크립트 순서, 워크플로, 줄 끝. `DockerFilesTest`: `Dockerfile`·`compose.yml`·nginx 설정·`deploy.sh`·docker 프로필·Ansible 변수의 서브넷·주소·포트가 같은지, 게시 포트가 127.0.0.1 뿐인지, 힙과 실측 힙 밖 메모리가 컨테이너 상한 안인지, 정지 대기 시간, 비밀값이 없는지), 긴급 정지 동작. Docker가 필요 없다.
+- `integrationTest`(Docker 필요): 실제 MySQL·Redis 컨테이너로 보내기 흐름(순번 동시성·발신과 공개가 겹칠 때의 편지 수·멱등·발신 제한·차단·받기 멈춤), 알림 아웃박스(GreenMail·가짜 카카오, 박스별 묶음), 봉인·보관·스냅샷 갱신·지표·탈퇴, 관리자 조치(삭제·정지·발신자 차단·임시조치 안내), 뼈대 HTML 과 JSON API(MockMvc), 내장 서버(프록시 헤더·쿠키·오류 화면·정적 캐시), 컨테이너 앞단(`DockerFrontIntegrationTest`: ml-nginx·게이트웨이를 거친 관리 터널과 이용자 IP)을 확인한다.
 - 화면의 타입 검사는 `npm run build`(tsc) 가 한다. 화면 자체를 돌리는 자동 테스트는 없다.
 - `build`는 둘 다 돌리고 `build/libs/musicletter.jar`를 만든다. 카드 견본 이미지는 `build/card-samples/`에 남는다.
+- 운영 스택·전환·배포 스크립트는 Gradle 밖의 bash 시험으로 본다("배포").
 
 ## 코드 구조
 
@@ -105,6 +107,9 @@ DB 스키마는 `src/main/resources/db/migration/` 의 V1~V7 이다. V1 은 처�
 운영 값은 모두 환경 변수(`ML_*`)로 넣는다. 목록과 설명은 `deploy/musicletter.env.example`에 있다.
 운영 프로필(`prod`)은 필수 값이 비어 있거나 `dev-only` 값이면 기동을 멈추고 무엇이 빠졌는지 출력한다.
 
+운영에서는 앱 컨테이너가 `prod,docker` 프로필로 돌고, compose 가 서버의 `/etc/musicletter.env`를 env_file 로 읽는다. DB·Redis 주소(`ML_DB_URL`·`ML_REDIS_HOST`·`ML_REDIS_PORT`)와 슬롯 포트는 `compose.yml`이 컨테이너 값으로 덮는다.
+env 는 컨테이너를 만들 때만 읽는다. `docker restart`나 `docker compose restart`로는 바뀐 값이 들어가지 않는다. 값을 바꾼 뒤에는 같은 판을 다시 배포한다. 서버에 이미 있는 이미지로 바로 하려면 `sudo /opt/musicletter/deploy.sh "$(sudo cut -d: -f2 /opt/musicletter/releases/CURRENT)"`(1분쯤, 쉬는 슬롯이 새 env 로 떠서 넘겨받으므로 끊기지 않는다). Actions 의 Deploy 를 같은 커밋으로 다시 돌려도 된다.
+
 ## 연결 세션(세션 0) 체크리스트
 
 키·계정 등록은 본인이 직접 하고, 값은 서버의 `/etc/musicletter.env`에만 넣는다(이 저장소와 대화에 넣지 않는다).
@@ -118,71 +123,101 @@ DB 스키마는 `src/main/resources/db/migration/` 의 V1~V7 이다. V1 은 처�
 7. **운영 연락처**: 신고·문의 전용 이메일(`ML_CONTACT_EMAIL`)과 개인정보처리방침에 적을 보호책임자 성명(`ML_OPERATOR_NAME`). 성명이 비었거나 예시의 자리표시·기본값이면 운영 기동이 멈춘다. 문의 이메일이 주소 하나의 형식이 아니거나 `ML_MAIL_FROM`에 예시 주소(`발송계정@gmail.com`)가 남아 있어도 멈춘다. 신고는 24시간 안에 1차 조치한다.
 8. **디스코드 웹훅**(`ML_DISCORD_WEBHOOK_URL`, 필수): 운영 경보를 받는다(위 '기능'의 운영 경보). 비었거나 `https://`로 시작하지 않으면 운영 기동이 멈춘다. 서버가 통째로 꺼지면 앱이 보내는 알림도 오지 않는다(외부 업타임 점검은 정하지 않았다). **GA4 측정 ID**·**후원 링크**는 선택이다.
 9. **비밀 키 3개**: 서버에서 `openssl rand -base64 48`로 만든다(`ML_CRYPTO_KEY`, `ML_HASH_PEPPER`, `ML_SENDER_COOKIE_KEY`). 페퍼를 바꾸면 차단·제한 기록이 끊기므로 유출 때만 바꾼다.
-10. **관리자 지정**: 운영에서 한 번 로그인한 뒤 `제공자:식별번호`(예: `kakao:1234567890`)를 `ML_ADMIN_PROVIDER_IDS`에 넣고 살아 있는 슬롯을 재시작한다(`sudo systemctl restart musicletter@<슬롯>`, 또는 같은 커밋으로 Actions 배포를 한 번 더). 값은 서버에서 `sudo mysql musicletter -e "SELECT CONCAT(LOWER(provider), ':', provider_user_id) AS admin_id, created_at FROM member ORDER BY id DESC LIMIT 5"`로 찾는다. 관리자 권한은 로그인할 때 붙으므로 재시작 뒤 아래 "관리 화면 접속"으로 다시 로그인한다.
+10. **관리자 지정**: 운영에서 한 번 로그인한 뒤 `제공자:식별번호`(예: `kakao:1234567890`)를 `ML_ADMIN_PROVIDER_IDS`에 넣고 같은 판을 다시 배포한다("설정"). 값은 서버에서 `sudo /opt/musicletter/ml-sql.sh -e "SELECT CONCAT(LOWER(provider), ':', provider_user_id) AS admin_id, created_at FROM member ORDER BY id DESC LIMIT 5"`로 찾는다. 관리자 권한은 로그인할 때 붙으므로 배포 뒤 아래 "관리 화면 접속"으로 다시 로그인한다.
 11. **로그인 버튼 모양**: 지금은 브랜드 색 바탕에 글자만 있는 버튼이다. 공개 전에 카카오·네이버·Google의 로그인 버튼 디자인 가이드(로고 포함)에 맞춘다.
 12. **관리자 로그인 콜백**: 관리자로 쓸 계정의 제공자 콘솔에 `http://localhost:8083/login/oauth2/code/<kakao|google|naver>`를 3~5번의 공개 도메인 콜백과 함께 추가로 등록한다. 관리 화면은 SSH 터널의 localhost에서만 로그인되고, 이 주소가 등록돼 있지 않으면 제공자가 로그인을 거절한다.
-13. **Turnstile(봇 확인)**: Cloudflare 대시보드 → Turnstile에서 위젯을 만든다(호스트 이름은 서비스 도메인, 모드 Managed). 사이트 키·비밀 키를 `ML_TURNSTILE_SITE_KEY`·`ML_TURNSTILE_SECRET_KEY`에 넣는다. 비워 두면 봇 확인 없이 돌고 기동 로그에 경고만 남는다. 켜기 전에 카카오톡(안드로이드·iOS)·인스타그램 앱 안 브라우저에서 처음 보내기를 해 위젯이 뜨고 → 저절로 다시 보내지고 → 완료 화면이 나오는지, 같은 브라우저의 두 번째 보내기는 묻지 않는지, 실패하면 '브라우저로 열기' 안내가 나오는지 본다. 문제가 있으면 키를 비우고 재시작한다. 로컬 시험은 Cloudflare 공개 시험 키(`application-local.yml` 주석)로 한다.
+13. **Turnstile(봇 확인)**: Cloudflare 대시보드 → Turnstile에서 위젯을 만든다(호스트 이름은 서비스 도메인, 모드 Managed). 사이트 키·비밀 키를 `ML_TURNSTILE_SITE_KEY`·`ML_TURNSTILE_SECRET_KEY`에 넣는다. 비워 두면 봇 확인 없이 돌고 기동 로그에 경고만 남는다. 켜기 전에 카카오톡(안드로이드·iOS)·인스타그램 앱 안 브라우저에서 처음 보내기를 해 위젯이 뜨고 → 저절로 다시 보내지고 → 완료 화면이 나오는지, 같은 브라우저의 두 번째 보내기는 묻지 않는지, 실패하면 '브라우저로 열기' 안내가 나오는지 본다. 문제가 있으면 키를 비우고 같은 판을 다시 배포한다("설정"). 로컬 시험은 Cloudflare 공개 시험 키(`application-local.yml` 주석)로 한다.
 
 ## 서버 준비(홈서버)
 
-서버 구성은 코드다(`deploy/ansible/`). 이 PC 에서 Tailscale SSH 로 플레이북을 돌리면 README 에 손으로 적혀 있던 설치 절차가 그대로 적용되고, 두 번째 실행은 바뀌는 것이 없어야 한다(멱등). 서버를 새로 깔거나 `deploy/`의 스크립트·유닛·nginx·Alloy 설정이 바뀐 판을 올릴 때도 같은 명령이다.
+서버 구성은 코드다(`deploy/ansible/`). 이 PC 에서 Tailscale SSH 로 플레이북을 돌리면 README 에 손으로 적혀 있던 설치 절차가 그대로 적용되고, 두 번째 실행은 바뀌는 것이 없어야 한다(멱등). 서버를 새로 깔거나 `deploy/`의 스크립트·compose·nginx·Alloy 설정이 바뀐 판을 올릴 때도 같은 명령이다.
 
-플레이북이 하는 일: 서비스 계정 `musicletter`·배포 사용자(공개 키), `/opt/musicletter`·`incoming`·`slots`·`releases`·`/var/lib`·`/var/log` 디렉터리와 권한, `deploy.sh`·`backup.sh`·sudoers(`visudo -cf` 검사), Java 21·fontconfig, MySQL 스키마·사용자(권한은 `db-init.sql`과 같음), Redis ACL 사용자(`ml:*` 키만, `ACL SAVE`/`CONFIG REWRITE`로 보존), systemd 템플릿 `musicletter@.service`와 슬롯 env(`/etc/musicletter/{blue,green}.env`), nginx(사이트·업스트림 첫 값 `8083`·기본 사이트 끔), cloudflared `config.yml` ingress 맨 위의 Music Letter 블록(`cloudflared tunnel ingress validate` 뒤 재시작), 백업 패키지(age·rclone)·`/var/backups/musicletter`·root crontab(`30 3 * * *`), Grafana Alloy(apt 키 지문 확인 → 저장소 → 패키지 → 설정 문법 검사 → `secrets.env` 드롭인 → `musicletter`·`systemd-journal` 그룹 → 서비스), 이 PC 에 검토한 금칙어 초안이 있으면 복사. 세 env 파일(`/etc/musicletter.env`, `/etc/musicletter-backup.env`, `/etc/alloy/secrets.env`)은 **없을 때만 예시를 복사**하고 값은 건드리지 않는다. `musicletter@blue`는 enable 만 하고 띄우지 않는다(jar 가 없다. 첫 배포가 띄운다).
+운영은 컨테이너 스택이다(`deploy/docker/compose.yml` → 서버의 `/opt/musicletter/docker/compose.yml`, 프로젝트 이름 `musicletter`).
 
-1. 이 PC 준비(WSL Ubuntu 권장): `pipx install ansible`(또는 `pip install ansible`), `cd deploy/ansible && ansible-galaxy collection install -r requirements.yml`. Windows 에서 Ansible 은 WSL 이나 Docker 안에서만 돈다. Docker 로 돌리면 컨테이너에서 서버의 Tailscale 주소에 닿아야 한다(확인하지 않았다. WSL 을 쓴다).
+```
+cloudflared(호스트) ─┐
+SSH 터널(관리) ──────┴→ 127.0.0.1:8080 → ml-nginx 172.31.240.10
+                                          └→ ml-app-blue .21:8083(관리 9083) / ml-app-green .22:8084(관리 9084)
+                                               ├→ ml-mysql .11:3306 (8.4, 볼륨 ml-mysql-data)
+                                               └→ ml-redis .12:6379 (7.4, ACL·AOF, 볼륨 ml-redis-data)
+```
+
+- 브리지 네트워크 `ml`(172.31.240.0/24, 게이트웨이 172.31.240.1)에 주소를 고정한다. 업스트림 파일에 이름 대신 IP 를 써서 재부팅 순서와 상관없이 nginx 가 뜬다. 서브넷·주소·포트는 `compose.yml`·`deploy.sh`·`application-docker.yml`·`group_vars/all/main.yml`에 같은 값으로 있고 `DockerFilesTest`가 맞춰 본다.
+- 호스트에 게시하는 포트(8080, 8083·8084, 9083·9084)는 모두 127.0.0.1 에만 연다. Docker 가 연 포트는 UFW 를 우회하므로 0.0.0.0 으로 열면 바로 바깥에 열린다. MySQL·Redis 는 게시하지 않는다.
+- 호스트에서 들어온 요청(cloudflared, SSH 터널)은 컨테이너 안에서 게이트웨이에서 온 것으로 보인다. docker 프로필이 서브넷을 신뢰 프록시로 두고 `ML_ADMIN_CIDRS` 뒤에 `172.31.240.1/32`를 붙인다. 공개 요청은 cloudflared 가 넣은 이용자 IP 로, 관리 터널은 관리 허용 대역(게이트웨이)으로 판단한다("관리 화면 접속").
+- 앱 컨테이너는 호스트 `musicletter`의 uid·gid(`/opt/musicletter/docker/.env`의 `ML_UID`·`ML_GID`)로 돌고 `/var/log/musicletter`·`/var/lib/musicletter`를 그대로 붙인다. 로그·금칙어 파일의 권한과 Alloy 수집은 호스트 구성 때와 같다.
+- MySQL·Redis 는 Music Letter 전용이다. 호스트의 MySQL 8.0·Redis 7.0 은 marketprice 가 계속 쓰므로 건드리지 않는다. ml-mysql 의 root 비밀번호는 `/etc/musicletter/mysql.env`, ml-redis 운영 사용자 `ml-ops`의 비밀번호는 `/etc/musicletter/redis.env`의 `REDISCLI_AUTH`다. 둘 다 플레이북이 서버에서 한 번 만들고 다시 덮어쓰지 않는다(root 600). Redis 의 `default` 사용자는 꺼져 있고, 앱 사용자 `musicletter`는 `ml:*` 키만 쓴다. `redis.conf`는 플레이북이 vault 값으로 만든다(`/opt/musicletter/docker/redis/`, 폴더 root 700).
+- DB 는 `sudo /opt/musicletter/ml-sql.sh`로 연다(대화형. 한 문장은 `-e "<SQL>"`, 덤프 적재는 `... | sudo /opt/musicletter/ml-sql.sh`). 예전의 `sudo mysql musicletter` 자리다. Redis 는 `sudo docker exec -it ml-redis redis-cli --user ml-ops --no-auth-warning`.
+- 배포 사용자는 docker 그룹에 넣지 않는다(docker 그룹은 root 와 같다). sudoers 는 `deploy.sh` 하나만 허용하고, 서버에 레지스트리 토큰을 두지 않는다("배포"). 손으로 컨테이너를 볼 때는 본인 계정으로 `sudo docker ...`.
+
+플레이북이 하는 일(역할별):
+
+- `common`: 서비스 계정 `musicletter`·배포 사용자(공개 키), `/opt/musicletter`·`incoming`·`/var/lib/musicletter`·`/var/log/musicletter`·`/etc/musicletter` 디렉터리와 권한, `deploy.sh`·`backup.sh`·`cutover-to-docker.sh`·`ml-sql.sh`(root 755), sudoers(`visudo -cf` 검사), `/etc/musicletter.env`의 DB·Redis 비밀번호(vault 값), 이 PC 에 검토한 금칙어 초안이 있으면 복사.
+- `docker`: Docker 공식 apt 저장소(키 지문 확인)에서 엔진과 compose 플러그인, `/etc/docker/daemon.json`(json-file 로그 10MB×3, `live-restore`).
+- `stack`: `/opt/musicletter/docker`(compose·nginx 설정·`.env`·`redis.conf`), 업스트림 파일 첫 값(`/opt/musicletter/nginx-upstream/upstream.conf`, 없을 때만 `server 172.31.240.21:8083;`), 위 비밀값 파일 두 개, ml-mysql·ml-redis 기동(healthy 까지), 앱 DB 와 사용자 `'musicletter'@'172.31.240.%'`(권한은 `db-init.sql`과 같다. 없을 때만). `ml_runtime: docker`면 호스트 nginx 를 멈추고 끄고 ml-nginx 를 띄운다. 앱 슬롯 컨테이너는 다루지 않는다(`deploy.sh`만 띄우고 끈다).
+- `cloudflared`: `config.yml` ingress 맨 위의 Music Letter 블록(`http://localhost:8080`, `cloudflared tunnel ingress validate` 뒤 재시작). `backup`: age·rclone, `/var/backups/musicletter`, root crontab(`30 3 * * *`). `observability`: Grafana Alloy(apt 키 지문 확인 → 저장소 → 패키지 → 설정 문법 검사 → `secrets.env` 드롭인 → `musicletter`·`systemd-journal` 그룹 → 서비스).
+- `app`·`nginx`: `ml_runtime: systemd`(전환 전 호스트 구성)일 때만 돈다. Java 21, `musicletter@.service`와 슬롯 env, 호스트 nginx 사이트, 호스트 MySQL 스키마·사용자(`db` 태그), 호스트 Redis ACL 사용자(`redis` 태그).
+- 세 env 파일(`/etc/musicletter.env`, `/etc/musicletter-backup.env`, `/etc/alloy/secrets.env`)은 **없을 때만 예시를 복사**하고 값은 건드리지 않는다.
+
+`ml_runtime`(`group_vars/all/main.yml`)은 앱이 도는 방식이다. `docker`가 지금 구성이고, `systemd`는 전환 전 호스트 구성이다. 새 서버는 처음부터 `docker`로 둔다. 호스트 구성으로 돌던 서버는 "컨테이너 전환" 순서로 바꾼다. 전환한 서버에서 `systemd`로 플레이북을 돌리면 호스트 nginx(8080)와 `musicletter@blue`를 다시 켜므로 그렇게 하지 않는다.
+
+1. 이 PC 준비(WSL Ubuntu 권장): `pipx install ansible`(또는 `pip install ansible`), `cd deploy/ansible && ansible-galaxy collection install -r requirements.yml`(`community.docker` 포함). Windows 에서 Ansible 은 WSL 이나 Docker 안에서만 돈다. Docker 로 돌리면 컨테이너에서 서버의 Tailscale 주소에 닿아야 한다(확인하지 않았다. WSL 을 쓴다).
 2. 인벤토리: `cp inventory.example.yml inventory.yml` 뒤 서버의 Tailscale IP(또는 MagicDNS 이름)와 sudo 가 되는 본인 계정을 넣는다. 이 파일은 저장소에 올라가지 않는다.
-3. 비밀값: `cp vault.example.yml group_vars/all/vault.yml` → DB·Redis 비밀번호를 채운다(`openssl rand -base64 24`) → `ansible-vault encrypt group_vars/all/vault.yml`. 플레이북이 같은 값을 `/etc/musicletter.env`의 `ML_DB_PASSWORD`·`ML_REDIS_PASSWORD`에 넣는다(vault 가 원본, 나머지 값은 본인이 채운다). 고칠 때는 `ansible-vault edit`.
-4. `group_vars/all/main.yml`에서 `ml_domain`(서비스 도메인), `ml_deploy_user`(GitHub Secrets 의 `DEPLOY_USER`와 같게), `ml_deploy_pubkey`(배포 키의 공개 키 한 줄)를 채운다. Redis 의 `default` 사용자에 비밀번호가 있으면 vault 의 `vault_ml_redis_admin_password`도.
-5. 실행(두 번째 실행은 `changed=0` 이어야 한다. 한 영역만: `--tags nginx` 등 `common app db redis nginx cloudflared backup observability`):
+3. 비밀값: `cp vault.example.yml group_vars/all/vault.yml` → DB·Redis 비밀번호를 채운다(`openssl rand -base64 24`) → `ansible-vault encrypt group_vars/all/vault.yml`. 이 값이 ml-mysql·ml-redis 의 앱 사용자 `musicletter` 비밀번호가 되고, 플레이북이 같은 값을 `/etc/musicletter.env`의 `ML_DB_PASSWORD`·`ML_REDIS_PASSWORD`에 넣는다(vault 가 원본, 나머지 값은 본인이 채운다). ml-mysql 사용자 비밀번호는 처음 만들 때만 들어가므로 나중에 바꾸려면 `ml-sql.sh`로 `ALTER USER`도 한다. 고칠 때는 `ansible-vault edit`.
+4. `group_vars/all/main.yml`에서 `ml_domain`(서비스 도메인), `ml_deploy_user`(GitHub Secrets 의 `DEPLOY_USER`와 같게), `ml_deploy_pubkey`(배포 키의 공개 키 한 줄), `ml_runtime`을 채운다. vault 의 `vault_ml_redis_admin_password`는 전환 전 호스트 Redis 의 `default`에 비밀번호가 있을 때만 쓴다.
+5. 실행(두 번째 실행은 `changed=0` 이어야 한다. 한 영역만: `--tags stack` 등 `common docker stack app db redis nginx cloudflared backup observability`):
 
    ```bash
    ansible-playbook site.yml --ask-vault-pass -K
    ```
 
-6. 서버에서 세 env 파일을 채운다: `/etc/musicletter.env`(세션 0 의 값. `ML_REDIS_DB`는 다른 서비스가 쓰지 않는 번호를 `redis-cli INFO keyspace`로 확인, 기본 2), `/etc/musicletter-backup.env`, `/etc/alloy/secrets.env`("관측과 경보"). 채운 뒤 `sudo systemctl restart alloy`. 앱은 첫 배포 때 뜬다.
-7. 첫 배포는 Actions `Deploy`를 수동 실행하거나 main 에 머지한다. 배포가 끝나면 "배포 뒤 확인".
+6. 서버에서 세 env 파일을 채운다: `/etc/musicletter.env`(세션 0 의 값. `ML_DB_URL`·`ML_REDIS_HOST`·`ML_REDIS_PORT`는 compose 가 덮으므로 예시 그대로 둔다. `ML_REDIS_DB`는 기본 2이고, 전환하는 서버는 지금 값을 바꾸지 않는다), `/etc/musicletter-backup.env`, `/etc/alloy/secrets.env`("관측과 경보"). 채운 뒤 `sudo systemctl restart alloy`. 앱은 첫 배포 때 뜬다.
+7. 첫 배포는 Actions `Deploy`를 수동 실행하거나 main 에 머지한다. 배포가 끝나면 "배포 뒤 확인". `sudo docker ps`에 ml-nginx·ml-mysql·ml-redis·ml-app-blue 가 보인다.
 
 플레이북이 하지 않는 것(본인이 한다):
 
 - Tailscale: 관리 콘솔 Machines에서 이 서버 노드의 메뉴 → Disable key expiry를 켠다. 켜지 않으면 노드 키가 만료돼(기본 180일) Actions 배포(`deploy.yml`)와 Tailscale 관리 접속이 함께 끊긴다. 서비스는 터널로 계속 떠 있어서 늦게 알게 된다.
-- Cloudflare: 서브도메인 CNAME(터널) 연결, SSL/TLS → Edge Certificates → **Always Use HTTPS**. 쿠키(`ML_XSRF`·`ml_sid`)가 Secure 라서 `http://`로 들어온 사람은 보내기가 403(CSRF)으로 실패한다(앱은 http를 https로 돌리지 않는다). 8080·8083·8084 는 외부에 열지 않는다(cloudflared 는 nginx 8080 으로 보낸다).
-- 백업 키와 Google Drive: 덤프를 `/var/backups/musicletter`에 7일 두고, 운영 금칙어 파일과 함께 age로 암호화해 Google Drive에 올린다(30일 보관, 휴지통을 거치지 않고 지운다). 배포 직전에는 `deploy.sh`가 `backup.sh pre-deploy`로 한 번 더 뜬다(`ml-pre-deploy-<날짜>-<시각>.sql.gz`, 로컬만, 7일). 실패하면 디스코드로 알리고, 기록은 `journalctl -t musicletter-backup`에 남는다.
+- Cloudflare: 서브도메인 CNAME(터널) 연결, SSL/TLS → Edge Certificates → **Always Use HTTPS**. 쿠키(`ML_XSRF`·`ml_sid`)가 Secure 라서 `http://`로 들어온 사람은 보내기가 403(CSRF)으로 실패한다(앱은 http를 https로 돌리지 않는다). cloudflared 는 `127.0.0.1:8080`(ml-nginx)으로 보낸다. `compose.yml`의 `ports:`를 고칠 때 `127.0.0.1:`을 빼지 않는다(위의 UFW 우회).
+- 백업 키와 Google Drive: 덤프를 `/var/backups/musicletter`에 7일 두고, 운영 금칙어 파일과 함께 age로 암호화해 Google Drive에 올린다(30일 보관, 휴지통을 거치지 않고 지운다). 덤프는 `docker exec ml-mysql`의 `mysqldump`로 뜬다(root 비밀번호는 컨테이너 환경에서 `MYSQL_PWD`로 넘겨 명령줄에 남지 않는다). 배포 직전에는 `deploy.sh`가 `backup.sh pre-deploy`로 한 번 더 뜬다(`ml-pre-deploy-<날짜>-<시각>.sql.gz`, 로컬만, 7일). 실패하면 디스코드로 알리고, 기록은 `journalctl -t musicletter-backup`에 남는다. Redis 는 세션·카운터뿐이라 백업하지 않는다(ml-redis 는 AOF 로 재시작을 견딘다).
   1. 암호화 키: 서버가 아니라 이 PC에서 `age-keygen -o musicletter-backup.key`. 출력된 공개키(`age1...`)만 서버에 넣는다. 개인키 파일 내용은 비밀번호 관리자에 넣고 PC의 파일은 지운다. 이 키가 없으면 백업을 열 수 없다.
   2. Google Drive 연결은 본인 터미널에서: `sudo rclone config` → n(새 리모트) → 이름 `gdrive` → Google Drive → scope는 `drive.file`(rclone이 만든 파일만 접근). 서버에 브라우저가 없으면 "Use auto config? n"을 고르고, 브라우저가 있는 PC에서 `rclone authorize "drive"`로 받은 토큰을 붙여 넣는다. 확인은 `sudo rclone lsd gdrive:`.
   3. `/etc/musicletter-backup.env`에 `ML_BACKUP_AGE_RECIPIENT`(공개키)와 `ML_BACKUP_RCLONE_DEST`(예: `gdrive:musicletter-backup`)를 채운다. `ML_BACKUP_PING_URL`은 선택이다. healthchecks.io 같은 서비스에 하루 주기·여유 1시간으로 체크를 만들고 그 핑 주소를 넣으면, 백업 성공 핑이 끊길 때 그 서비스가 알린다.
   4. 한 번 손으로 돌려 본다: `sudo /opt/musicletter/backup.sh && sudo rclone ls gdrive:musicletter-backup`.
   5. `/etc/musicletter.env`의 값(특히 `ML_CRYPTO_KEY`·`ML_HASH_PEPPER`·`ML_SENDER_COOKIE_KEY`)도 비밀번호 관리자에 따로 둔다. 백업에는 들어 있지 않고, 잃으면 카카오 토큰을 풀 수 없으며 차단·제한 기록이 끊긴다.
-- Redis 공유 주의: 세션(`ml:sess:*`)은 JDK 직렬화라, 같은 Redis에 쓸 수 있는 다른 프로세스는 관리자 세션을 만들 수 있다. 기존 서비스(디스코드 봇 등)에도 각자의 사용자와 키 범위를 주고, 기본 사용자(`default`)는 끄거나 비밀번호를 건다. `ML_REDIS_PASSWORD`가 비면 운영 기동 때 경고 로그를 남긴다(비밀번호가 없으면 사용자 이름도 쓰이지 않는다).
+- Redis 계정: 세션(`ml:sess:*`)은 JDK 직렬화라, 같은 Redis 에 쓸 수 있는 프로세스는 관리자 세션을 만들 수 있다. ml-redis 는 Music Letter 전용이고 `default`가 꺼져 있어 `musicletter`·`ml-ops` 비밀번호를 가진 쪽만 쓴다. 다른 서비스에 ml-redis 를 나눠 주지 않는다. `ML_REDIS_PASSWORD`가 비면 운영 기동 때 경고 로그를 남긴다(비밀번호가 없으면 사용자 이름도 쓰이지 않는다).
 - 금칙어 운영 목록(선택): `deploy/banned-words.example.txt` 참고, `/var/lib/musicletter/banned-words.txt`. 이 파일은 기본 목록에 더해지고 `-단어` 줄만 기본 목록에서 뺀다. 빼서 기본 목록보다 적어지면 기동 경고와 디스코드 알림이 간다. 관리 화면 대시보드에서 개수와 출처를 확인한다. 비교는 공백·숫자·기호를 지우고 전각·반각 문자를 접은 소문자로 하는 부분 일치다. 평범한 말이 막히면("6시 발매" → "시발") 운영 파일에서 빼지 말고 코드의 오탐 예외(`MessagePolicy.FALSE_POSITIVES`)에 더한다. 직접 적은 노래 제목·가수 칸은 영문 금칙어를 보지 않는다. 이 PC 의 `deploy/banned-words.draft.txt`(검토한 초안, git에 올리지 않음)는 플레이북이 서버에 없을 때만 복사한다. 바꾼 뒤에는 관리 화면에서 금칙어를 다시 읽는다.
 - 메모리: 첫 배포 뒤 아래 "JVM 메모리 확인"으로 한 번 잰다.
-- 단일 `musicletter.service`로 돌던 서버를 옮길 때: 플레이북을 돌리면 nginx 가 옛 서비스의 8083 으로 보내 끊기지 않는다. 옛 jar 를 blue 슬롯에 넣어 두면(`sudo install -m 640 -o root -g musicletter /opt/musicletter/musicletter.jar /opt/musicletter/slots/blue/musicletter.jar`) 다음 배포가 green 으로 간다. 배포가 끝나면 바로 `sudo systemctl disable --now musicletter`(옛 서비스가 8083 을 잡고 있으면 blue 로 되돌릴 수 없다)하고 옛 유닛 파일과 `/opt/musicletter/musicletter.jar`를 지운다.
 
 ### JVM 메모리 확인
 
-`musicletter@.service`는 인스턴스마다 힙 `-Xmx512m`에 메타스페이스 256MB·다이렉트 버퍼 64MB 상한을 두고 `MemoryMax=1G`로 프로세스 전체를 묶는다. 배포로 슬롯을 바꾸는 1분쯤은 blue·green 이 함께 떠서 최대 2G 를 쓴다. `free -m`으로 MySQL·Redis·다른 서비스를 합쳐도 2G 가 남는지 본다. 모자라면 배포 중 옛 인스턴스가 `MemoryMax`에 걸려 SIGKILL 될 수 있다(그때는 `-Xmx`를 낮추거나 서버 메모리를 늘린다). 스토리 카드(1080x1920)를 그릴 때와 일본어·중국어 글꼴을 읽을 때 힙 밖 메모리가 늘어나므로 서버에서 실제 값을 본다.
-`-XX:+ExitOnOutOfMemoryError`가 있어 힙이 모자라면 프로세스가 끝나고 systemd가 다시 띄운다(반쯤 살아 있는 상태로 남지 않는다). `MemoryMax`를 넘으면 커널이 SIGKILL로 죽이고, 그동안 잡 락이 남아 알림이 늦어진다.
+이미지(`Dockerfile`)의 JVM 옵션은 예전 systemd 유닛과 같다: 힙 `-Xmx512m`, 메타스페이스 256MB, 다이렉트 버퍼 64MB. 컨테이너 전체는 compose 의 `mem_limit`이 묶는다: 앱 슬롯마다 `1g`, ml-mysql `768m`(`innodb-buffer-pool-size=256M`), ml-redis `384m`(`maxmemory 256mb`), ml-nginx `128m`. 배포로 슬롯을 바꾸는 1분쯤은 앱 컨테이너 둘이 함께 떠서 앱만 최대 2G, 스택 상한의 합은 약 3.3G 다. `free -m`으로 marketprice 등 다른 서비스를 합쳐도 남는지 본다. 스토리 카드(1080x1920)를 그릴 때와 일본어·중국어 글꼴을 읽을 때 힙 밖 메모리가 늘어나므로 서버에서 실제 값을 본다.
+`-XX:+ExitOnOutOfMemoryError`가 있어 힙이 모자라면 프로세스가 끝나고 Docker 가 다시 띄운다(`restart: unless-stopped`, 반쯤 살아 있는 상태로 남지 않는다). `mem_limit`을 넘으면 커널이 컨테이너 프로세스를 죽이고(`sudo docker inspect -f '{{.State.OOMKilled}}' ml-app-<슬롯>`), 그동안 잡 락이 남아 알림이 늦어진다.
 
-로컬 실측(2026-10-06, Windows, JDK 21.0.12, 같은 JVM 옵션, 예약 잡 켬): 기동 직후 NMT committed 465MB(힙 158MB), 일본어·중국어·한국어 제목 편지 40통의 카드 88장을 동시에 그린 뒤 730MB(힙 365MB, 힙 밖 약 365MB), 작업 집합 최대 752MB. 힙이 512MB까지 차면 900MB 안팎이라 예전 `MemoryMax=768M`은 모자라고 `-Xmx448m`로 낮춰도 넘는다. 리눅스 서버에서 아래로 다시 잰다.
+로컬 실측(2026-10-06, Windows, JDK 21.0.12, 같은 JVM 옵션, 예약 잡 켬): 기동 직후 NMT committed 465MB(힙 158MB), 일본어·중국어·한국어 제목 편지 40통의 카드 88장을 동시에 그린 뒤 730MB(힙 365MB, 힙 밖 약 365MB), 작업 집합 최대 752MB. 힙이 512MB까지 차면 900MB 안팎이라 예전 상한 768M은 모자라고 `-Xmx448m`로 낮춰도 넘는다. 리눅스 서버에서 아래로 다시 잰다.
 
-1. `/etc/systemd/system/musicletter@.service`의 `ExecStart`에서 `-jar` 앞에 `-XX:NativeMemoryTracking=summary -XX:+UnlockDiagnosticVMOptions -XX:+PrintNMTStatistics`를 잠시 넣고 `sudo systemctl daemon-reload`. 살아 있는 슬롯을 `sudo systemctl restart musicletter@<슬롯>` 하면 30초쯤 끊기므로, 끊기지 않게 하려면 같은 커밋으로 Actions 배포를 한 번 더 돌린다(새 슬롯이 새 옵션으로 뜬다).
-2. 일본어·중국어 제목 편지를 포함해 서로 다른 편지의 스토리 카드를 몇십 장 저장한다. 그동안 `ps -o rss= -p $(systemctl show -p MainPID --value musicletter@<슬롯>)`(KB)로 가장 큰 값을 본다.
-3. 그 슬롯이 끝날 때(다음 배포로 바뀌거나 `sudo systemctl restart musicletter@<슬롯>`) 항목별 사용량이 저널에 남는다: `journalctl -u musicletter@<슬롯> -n 80 | grep -A40 'Native Memory Tracking'`.
-4. RSS가 `MemoryMax`의 80%를 넘었으면 `MemoryMax`를 더 올린다. 서버 메모리가 모자라 1G를 줄 수 없으면 `-Xmx`를 낮추고 카드를 다시 저장해 본다. `free -m`으로 MySQL·다른 서비스를 합친 서버 전체 여유도 함께 본다(`MemoryMax`는 상한일 뿐 미리 잡아 두지 않는다).
-5. 1에서 넣은 옵션을 빼고 다시 `daemon-reload`(다음 배포부터 적용).
+1. `/etc/musicletter.env`에 `JAVA_TOOL_OPTIONS=-XX:NativeMemoryTracking=summary -XX:+UnlockDiagnosticVMOptions -XX:+PrintNMTStatistics` 한 줄을 잠시 넣고 같은 판을 다시 배포한다("설정"). 새 슬롯 컨테이너가 이 옵션으로 뜬다.
+2. 일본어·중국어 제목 편지를 포함해 서로 다른 편지의 스토리 카드를 몇십 장 저장한다. 그동안 `sudo docker stats --no-stream ml-app-<슬롯>`의 MEM USAGE 가장 큰 값을 본다.
+3. 그 슬롯이 끝날 때(다음 배포가 멈춘다) 항목별 사용량이 컨테이너 출력에 남는다: `sudo docker logs ml-app-<슬롯> 2>&1 | grep -A40 'Native Memory Tracking'`. 멈춘 컨테이너의 출력은 그 슬롯이 다음에 다시 만들어질 때까지 남는다.
+4. MEM USAGE 가 `mem_limit`의 80%를 넘었으면 `compose.yml`의 앱 `mem_limit`을 올린다. 서버 메모리가 모자라 1G를 줄 수 없으면 `Dockerfile`의 `-Xmx`를 낮추고 카드를 다시 저장해 본다(둘 다 `DockerFilesTest`가 힙 + 실측 힙 밖이 상한의 90% 안인지 본다). `mem_limit`은 상한일 뿐 미리 잡아 두지 않는다.
+5. 1에서 넣은 줄을 빼고 다시 배포한다.
 
 ## 배포
 
 - CI(`.github/workflows/ci.yml`): PR 과 main 이 아닌 브랜치 푸시마다 `bash ./gradlew build`.
-- 배포(`.github/workflows/deploy.yml`): main 에 푸시(머지)되면 자동으로, 또는 수동 실행으로 돈다. 빌드·테스트 → Tailscale 접속 → `incoming/`에 jar 업로드 → `sudo /opt/musicletter/deploy.sh <커밋>`. 공개 저장소면 `production` 환경에 필수 검토자(본인)를 두어 배포 앞에서 승인을 기다리게 할 수 있다(GitHub Free·Pro·Team 의 비공개 저장소에서는 필수 검토자를 쓸 수 없다). 서버 준비가 끝나기 전에는 Actions → Deploy → `...` → Disable workflow 로 꺼 두고, 준비가 끝나면 Enable workflow. 작업은 브랜치에서 하고 PR 로 main 에 넣는다.
-- `deploy.sh`는 블루그린이다. 앱 인스턴스 둘(`musicletter@blue` 8083, `musicletter@green` 8084) 중 하나만 떠 있고 nginx(`127.0.0.1:8080`)가 `/etc/nginx/musicletter-upstream.conf` 한 줄로 살아 있는 쪽에 보낸다. 순서: 올라온 파일이 jar인지 확인 → 살아 있는 슬롯 확인(업스트림 파일. 없거나 그 슬롯에 jar 가 없으면 첫 배포로 blue) → 배포 직전 DB 덤프(실패하면 아무것도 바꾸지 않고 멈춘다) → `releases/`에 판 저장 → 쉬는 슬롯(`slots/<슬롯>/musicletter.jar`)에 설치 → 그 슬롯 재시작 → 그 슬롯 포트의 `/healthz`를 60초 본다. 실패하면 그 슬롯만 끄고 `DEPLOY FAILED`(살아 있는 슬롯은 그대로, 서비스는 끊기지 않는다) → 업스트림 파일을 새 슬롯으로 바꾸고 `nginx -t` → `nginx -s reload` → `http://127.0.0.1:8080/healthz` 확인 → 옛 슬롯 종료(진행 중인 요청은 마무리한다) → `DEPLOY OK <커밋> on <슬롯>`. 옛 슬롯을 끈 뒤 8080 이 답하지 않으면 옛 슬롯을 다시 띄워 되돌린다(`ROLLBACK OK`/`ROLLBACK FAILED`).
-- 옛 슬롯의 jar 는 그대로 남아 되돌릴 판이 된다. 슬롯의 판은 `slots/<슬롯>/COMMIT`·`RELEASE`, 살아 있는 슬롯은 업스트림 파일(8083 blue, 8084 green), 지금 판은 `releases/CURRENT`와 `curl -s http://127.0.0.1:9083/actuator/info`(green 이면 9084)의 `build.commit`, 디스코드 일일 요약의 마지막 줄에서 본다.
-- 판은 `/opt/musicletter/releases/musicletter-<UTC 시각>-<커밋>.jar`로 최근 3개를 남긴다(추적용. 두 슬롯이 쓰는 판은 지우지 않는다).
-- 헬스는 통과했는데 화면이 깨졌으면 서버에서 `sudo /opt/musicletter/deploy.sh rollback`. 쉬는 슬롯(바로 전 판)을 띄워 같은 헬스 확인을 하고 nginx 를 돌린 뒤 지금 슬롯을 끈다. 실패하면 지금 슬롯이 그대로 돈다. 되돌린 판은 `.failed`로 바뀌어 남길 3개에서 빠지고, 다시 `rollback` 하면 앞으로 돌아온다. 쉬는 슬롯에 jar 가 없으면(첫 배포 뒤) 거절한다.
-- 새 jar 는 옛 인스턴스가 아직 요청을 받는 동안 Flyway 를 돌린다. 마이그레이션은 하위 호환으로 쓴다("DB 변경과 복구"). 예약 잡은 두 인스턴스가 함께 떠도 Redis 잡 락으로 하나만 돈다. 슬롯을 바꾸는 1분쯤은 둘이 함께 떠서 메모리를 2G 까지 쓴다("JVM 메모리 확인").
+- 배포(`.github/workflows/deploy.yml`): main 에 푸시(머지)되면 자동으로, 또는 수동 실행으로 돈다. 빌드·테스트 → 이미지 빌드·GHCR push(`ghcr.io/minjae5024/music-letter:<커밋 12자리>`, 그 실행의 `GITHUB_TOKEN`) → Tailscale 접속 → `sudo /opt/musicletter/deploy.sh <태그>`. 레지스트리 자격 증명(그 실행의 `GITHUB_TOKEN`)은 SSH 의 stdin 으로 넘기고 `deploy.sh`가 로그인 → pull → 로그아웃한다. 명령줄 인자가 아니라 서버의 ps·로그에 남지 않고, 서버에는 장기 토큰이 없다. 수동 실행의 `mode`는 `deploy`(기본)와 `pull`(이미지만 서버에 받아 둔다. 슬롯·nginx 그대로. "컨테이너 전환"에 쓴다)이다. 공개 저장소면 `production` 환경에 필수 검토자(본인)를 두어 배포 앞에서 승인을 기다리게 할 수 있다(GitHub Free·Pro·Team 의 비공개 저장소에서는 필수 검토자를 쓸 수 없다). 서버 준비가 끝나기 전에는 Actions → Deploy → `...` → Disable workflow 로 꺼 두고, 준비가 끝나면 Enable workflow. 작업은 브랜치에서 하고 PR 로 main 에 넣는다.
+- `deploy.sh`는 블루그린이다. 앱 컨테이너 둘(`ml-app-blue` 172.31.240.21:8083, `ml-app-green` 172.31.240.22:8084) 중 하나만 떠 있고 ml-nginx(호스트 `127.0.0.1:8080`)가 `/opt/musicletter/nginx-upstream/upstream.conf` 한 줄(`server 172.31.240.21:8083;`)로 살아 있는 쪽에 보낸다. 순서: 태그 형식 확인(커밋 12~40자리) → 이미지 준비(stdin 에 자격 증명이 있으면 pull, 없으면 서버에 있는 이미지만 쓴다. 이미지가 없으면 아무것도 바꾸지 않고 멈춘다) → 살아 있는 슬롯 확인(업스트림 파일. 없거나 그 슬롯의 `slots/<슬롯>/IMAGE`가 없으면 첫 배포로 blue) → 배포 직전 DB 덤프(실패하면 아무것도 바꾸지 않고 멈춘다) → 쉬는 슬롯의 `slots/<슬롯>/IMAGE`에 이미지 기록 → 그 슬롯 컨테이너를 다시 만든다(`docker compose --profile app up -d --no-deps --force-recreate app-<슬롯>`) → 호스트 `127.0.0.1:<포트>/healthz`를 60초 본다. 실패하면 그 슬롯만 끄고 `DEPLOY FAILED`(살아 있는 슬롯은 그대로, 서비스는 끊기지 않는다) → 업스트림 파일을 새 슬롯으로 바꾸고 `docker exec ml-nginx nginx -t` → `nginx -s reload` → `http://127.0.0.1:8080/healthz` 확인 → 옛 슬롯 정지(진행 중인 요청은 마무리한다) → `DEPLOY OK <태그> on <슬롯> (<이미지>)`. 옛 슬롯을 끈 뒤 8080 이 답하지 않으면 옛 슬롯을 다시 띄워 되돌린다(`ROLLBACK OK`/`ROLLBACK FAILED`).
+- 옛 슬롯의 컨테이너(멈춘 채)와 이미지가 남아 되돌릴 판이 된다. 슬롯의 판은 `slots/<슬롯>/IMAGE`, 살아 있는 슬롯은 업스트림 파일(172.31.240.21:8083 blue, 172.31.240.22:8084 green), 지금 판은 `releases/CURRENT`와 `curl -s http://127.0.0.1:9083/actuator/info`(green 이면 9084)의 `build.commit`, 디스코드 일일 요약의 마지막 줄에서 본다. 배포한 이미지는 `releases/HISTORY`, 실패하거나 되돌린 판 하나는 `releases/FAILED`에 적힌다.
+- 이미지는 `HISTORY` 기준 최근 3개만 서버에 남긴다(두 슬롯이 쓰는 이미지와 `CURRENT`는 지우지 않는다).
+- 헬스는 통과했는데 화면이 깨졌으면 서버에서 `sudo /opt/musicletter/deploy.sh rollback`. 쉬는 슬롯(바로 전 판)의 컨테이너를 다시 만들어 같은 헬스 확인을 하고 nginx 를 돌린 뒤 지금 슬롯을 끈다. 실패하면 지금 슬롯이 그대로 돈다. 되돌린 판은 `releases/FAILED`에 적히고, 다시 `rollback` 하면 앞으로 돌아온다. 쉬는 슬롯에 이미지 기록이 없거나(첫 배포 뒤) 그 이미지가 서버에 없으면 거절한다.
+- 새 판은 옛 컨테이너가 아직 요청을 받는 동안 Flyway 를 돌린다. 마이그레이션은 하위 호환으로 쓴다("DB 변경과 복구"). 예약 잡은 두 컨테이너가 함께 떠도 Redis 잡 락으로 하나만 돈다. 슬롯을 바꾸는 1분쯤은 둘이 함께 떠서 앱 메모리를 2G 까지 쓴다("JVM 메모리 확인").
 - 배포 시각: 인스턴스 하나는 늘 떠 있어 재시작 공백은 없다. 그래도 00:10(일일 집계), 04:30·05:00·05:30(영상 정보 갱신·카카오 토큰 갱신·보관 정리), 09:00·09:05(디스코드 요약·임시조치 알림), 21:00(저녁 요약)의 그 몇 분은 피한다. 옛 인스턴스가 잡을 돌리던 중에 꺼지면 잡 마무리 15초를 넘긴 일은 끊기고 락이 TTL 동안 남는다. 매시 20분의 카카오 연결 끊기 재시도와 10분마다의 미처리 신고 확인은 놓쳐도 다음 차례에 다시 돈다.
-- 종료는 요청 마무리 20초, 돌던 잡 마무리 15초 안에 끝난다(`spring.lifecycle.timeout-per-shutdown-phase`, `TimeoutStopSec=45`).
-- Actions는 jar만 바꾼다. `deploy/`의 스크립트·유닛·nginx 설정이 바뀐 판은 서버에서 먼저 다시 설치한다. Ansible 플레이북을 다시 돌리면 된다("서버 준비"). 손으로 할 때는 `sudo install -m 755 -o root -g root deploy/deploy.sh deploy/backup.sh /opt/musicletter/`, 유닛 템플릿은 `/etc/systemd/system/musicletter@.service`에 다시 넣고 `sudo systemctl daemon-reload`(다음 배포의 새 슬롯부터 적용된다), nginx 설정은 `sites-available/musicletter`에 넣고 `sudo nginx -t && sudo systemctl reload nginx`.
-- `deploy.sh`의 동작은 `bash deploy/test/deploy-sh-test.sh`로 본다(가짜 systemctl·nginx·curl 로 임시 폴더에서 돈다. Git Bash·Linux. Gradle 은 돌리지 않고 `DeployFilesTest`가 본문만 정적으로 본다).
+- 종료는 요청 마무리 20초, 돌던 잡 마무리 15초 안에 끝난다(`spring.lifecycle.timeout-per-shutdown-phase`). Docker 는 40초 기다린 뒤 강제로 끈다(`stop_grace_period: 40s`, `deploy.sh`의 `stop -t 40`).
+- Actions는 이미지만 바꾼다. `deploy/`의 스크립트·compose·nginx 설정이 바뀐 판은 서버에서 먼저 다시 설치한다. Ansible 플레이북을 다시 돌리면 된다("서버 준비"). `compose.yml`의 앱 슬롯 정의(`mem_limit`·env)는 다음 배포의 새 슬롯부터 적용된다. 손으로 할 때는 `sudo install -m 755 -o root -g root deploy/deploy.sh deploy/backup.sh deploy/cutover-to-docker.sh deploy/ml-sql.sh /opt/musicletter/`, compose 는 `/opt/musicletter/docker/compose.yml`, nginx 설정은 `/opt/musicletter/docker/nginx/musicletter.conf`에 넣는다. nginx 설정 폴더(`/opt/musicletter/docker/nginx`)는 폴더째 컨테이너의 `/etc/nginx/conf.d`에 붙어 있어 파일을 새로 써도 `sudo docker exec ml-nginx nginx -t && sudo docker exec ml-nginx nginx -s reload`로 반영된다(Ansible 은 바뀌면 이렇게 한다).
+- 시험(Gradle 은 돌리지 않는다. `DeployFilesTest`·`DockerFilesTest`가 본문만 정적으로 본다):
+  - `bash deploy/test/deploy-sh-test.sh`: `deploy.sh`를 가짜 docker·curl 로 임시 폴더에서 돌린다(Git Bash·Linux, Docker 필요 없음).
+  - `bash deploy/test/docker-stack-test.sh`: 운영 스택을 실제 Linux Docker 에서 띄워 MySQL 8.4·Redis 7.4(ACL)·nginx 를 거친 `/healthz`, 게이트웨이를 거친 관리 터널(열림)과 cloudflared 요청(404), 이용자 IP 해시, 127.0.0.1 게시, 로그 파일 소유자를 본다.
+  - `bash deploy/test/cutover-test.sh`: 전환 전 서버(호스트 MySQL 8.0·Redis 7.0·호스트 nginx·예전 앱)를 흉내 내 `cutover-to-docker.sh`를 돌린다. 새 앱이 못 뜨면 되돌리는지, `--reset-target`으로 다시 하면 행 수·키(TTL 포함)가 옮겨지는지 본다.
+  - 뒤의 둘은 저장소 루트에서 `./gradlew bootJar` 뒤에 돌리고, 버리는 DinD 컨테이너(`docker:27-dind`, `--privileged`) 안에서 돈다. 처음에는 이미지 내려받기로 몇 분 걸린다.
 - 필요한 저장소 Secrets와 sudoers 설정은 `deploy.yml` 머리말과 `deploy/sudoers-musicletter.example`에 있다.
 
 ### 첫 커밋
@@ -193,6 +228,39 @@ DB 스키마는 `src/main/resources/db/migration/` 의 V1~V7 이다. V1 은 처�
 - 첫 커밋 전에 실행 권한을 함께 올린다: `git add --chmod=+x gradlew deploy/deploy.sh deploy/backup.sh` (이미 커밋했으면 `git update-index --chmod=+x gradlew` 뒤 다시 커밋).
 - 워크플로는 `bash ./gradlew`로 불러서 권한이 빠져도 돈다.
 
+## 컨테이너 전환
+
+호스트 구성(jar + systemd 템플릿 `musicletter@blue`/`@green`, 호스트 nginx, 다른 서비스와 같이 쓰던 호스트 MySQL 8.0·Redis 7.0)에서 컨테이너 스택으로 한 번 옮기는 절차다. `deploy/cutover-to-docker.sh`(서버의 `/opt/musicletter/cutover-to-docker.sh`)가 쓰기 정지부터 앞단 교체까지 하고, 쓰기를 멈춘 뒤 실패하면 호스트 구성으로 스스로 되돌린다. 호스트 DB·Redis 는 읽기만 한다.
+
+스크립트 순서: 사전 점검(이미지가 서버에 있는지, ml-mysql·ml-redis 가 healthy 인지, 컨테이너 nginx·앱이 아직 없는지, `/etc/nginx/musicletter-upstream.conf`로 본 살아 있는 호스트 슬롯, ml-mysql 의 `musicletter`가 비었는지) → 쓰기 정지(`musicletter@blue`·`@green` 정지. 여기부터 서비스가 멈춘다) → 호스트 MySQL 덤프(`/var/backups/musicletter-cutover/ml-cutover-<날짜>-<시각>.sql.gz`) → ml-mysql 적재 → 표마다 행 수 비교 → 호스트 Redis 의 `ml:*` 키를 `MIGRATE ... COPY`(TTL 유지, 로그인 세션도 남는다)로 ml-redis 의 같은 DB 번호(`ML_REDIS_DB`)에 → 키 수 비교 → `slots/blue/IMAGE`·업스트림 파일 → ml-app-blue 기동·`127.0.0.1:8083/healthz` → 호스트 nginx 정지·비활성 → ml-nginx 기동 → `127.0.0.1:8080/healthz` → 호스트 슬롯 비활성 → `releases/CURRENT`·`HISTORY` → `CUTOVER OK: <이미지> on blue, 정지 시간 약 N초`.
+
+- 쓰기를 멈춘 뒤 어느 단계든 실패하면 ml-nginx·ml-app-blue 를 멈추고 호스트 nginx 와 원래 슬롯을 다시 띄운다(`ROLLBACK OK`/`ROLLBACK FAILED`). 원인을 고쳐 다시 할 때는 `--reset-target`을 붙여 ml-mysql 의 `musicletter`를 비우고 시작한다(컨테이너 쪽 데이터만 지운다).
+- 정지 시간은 `deploy/test/cutover-test.sh`(DinD, 시험 데이터)에서 약 28초였다. 운영은 덤프 크기와 앱 기동 시간에 따라 다르다.
+- 전환 덤프는 일일 백업 폴더와 따로 두어 `backup.sh`가 지우지 않는다. 관찰 기간이 끝나면 손으로 지운다.
+
+순서:
+
+1. 이 PC 에서 `bash deploy/test/cutover-test.sh`와 `bash deploy/test/docker-stack-test.sh`가 통과하는지 본다("배포").
+2. Actions → Deploy → Disable workflow. main 머지가 바로 배포를 부르지 않게 한다.
+3. PR 을 main 에 머지한다.
+4. `ml_runtime: systemd` 그대로 플레이북을 돌린다("서버 준비" 5). Docker 가 깔리고 ml-mysql·ml-redis 가 빈 채로 뜨고 앱 DB 사용자가 생긴다. 새 `deploy.sh`·`backup.sh`·`cutover-to-docker.sh`·`ml-sql.sh`가 깔린다. 호스트 nginx·슬롯은 그대로 서비스한다. `sudo docker ps`에서 ml-mysql·ml-redis 가 healthy 인지 본다. 새 `backup.sh`는 `releases/CURRENT`가 컨테이너 이미지(`ghcr.io/…`)일 때만 ml-mysql 을 덤프하고 그 전에는 호스트 MySQL 을 그대로 덤프하므로, 4와 5 사이가 하루를 넘겨도 백업은 맞다.
+5. Actions → Deploy → Enable workflow → Run workflow(main, mode `pull`). 출력의 `PULL OK ghcr.io/minjae5024/music-letter:<태그>`에서 태그(12자리)를 적어 둔다. 6이 끝날 때까지 main 에 푸시하지 않는다(새 `deploy.sh`가 ml-nginx 없이 배포를 시도하다 실패하고, 그사이 ml-mysql 에 스키마가 생기면 전환에 `--reset-target`이 필요해진다).
+6. 서버에서 `sudo /opt/musicletter/cutover-to-docker.sh <태그>`. `CUTOVER OK`가 나오면 "배포 뒤 확인" 1·2를 바로 본다(공개 주소, 관리 터널, 로그인이 유지되는지).
+7. `group_vars/all/main.yml`의 `ml_runtime`을 `docker`로 바꿔 플레이북을 다시 돌린다. ml-nginx 를 플레이북이 맡고 호스트 `app`·`nginx` 역할은 건너뛴다. 두 번째 실행은 `changed=0`.
+8. 백업을 손으로 한 번 돌리고(`sudo /opt/musicletter/backup.sh`) "백업 복원" 3의 시험 복원을 해 본다.
+9. 그 뒤 main 푸시는 컨테이너 블루그린으로 배포된다(첫 배포는 green).
+
+관찰 기간(1주) 동안 호스트 구성의 파일(`/etc/systemd/system/musicletter@.service`, `/etc/musicletter/{blue,green}.env`, `slots/<슬롯>/musicletter.jar`, 호스트 nginx 사이트, 호스트 MySQL 의 `musicletter` 스키마)은 지우지 않고 둔다. 다만 전환 뒤 쓰인 편지·회원은 ml-mysql 에만 있어서, 호스트 구성으로 되돌리려면 ml-mysql 의 `musicletter`를 덤프해 호스트에 적재한 뒤 호스트 nginx·슬롯을 켜야 한다(스크립트는 없다). 컨테이너 안에서 판을 되돌리는 것은 평소처럼 `deploy.sh rollback`이다.
+
+관찰 기간 뒤 정리:
+
+- [ ] 호스트 MySQL: 마지막으로 한 번 덤프해 보관한 뒤 `musicletter` 스키마와 사용자를 지운다(`sudo mysql -e "DROP DATABASE musicletter; DROP USER 'musicletter'@'localhost';"`. 사용자의 호스트는 `SELECT user, host FROM mysql.user`로 먼저 본다).
+- [ ] 호스트 Redis: `ML_REDIS_DB` 번호의 `ml:*` 키와 ACL 사용자 `musicletter`를 지운다(`ACL DELUSER musicletter` 뒤 aclfile 이 있으면 `ACL SAVE`, 없으면 `CONFIG REWRITE`).
+- [ ] systemd: `/etc/systemd/system/musicletter@.service`, `/etc/musicletter/blue.env`·`green.env`를 지우고 `sudo systemctl daemon-reload`. `slots/<슬롯>/`의 `musicletter.jar`·`COMMIT`·`RELEASE`와 `releases/musicletter-*.jar`를 지운다(`IMAGE`·`CURRENT`·`HISTORY`·`FAILED`는 남긴다).
+- [ ] 호스트 nginx: `/etc/nginx/sites-enabled/musicletter`, `/etc/nginx/sites-available/musicletter`, `/etc/nginx/musicletter-upstream.conf`. nginx·Java 패키지 제거는 따로 정한다.
+- [ ] 저장소: `app`·`nginx` 역할과 그 파일(`deploy/musicletter@.service`, `deploy/slots/`, `deploy/nginx/`), `ml_runtime` 분기, 관련 정적 검사와 이 README 의 호스트 구성 메모를 지운다.
+- 호스트 MySQL·Redis 자체와 cloudflared 의 다른 블록은 marketprice 등이 쓰므로 건드리지 않는다.
+
 ## DB 변경과 복구
 
 판을 되돌려도 DB 스키마는 되돌아가지 않는다. Flyway는 앞으로만 가고, MySQL은 DDL을 트랜잭션으로 묶지 않는다.
@@ -200,12 +268,12 @@ DB 스키마는 `src/main/resources/db/migration/` 의 V1~V7 이다. V1 은 처�
 - 새 마이그레이션은 이전 판이 그대로 돌 수 있게 쓴다. 열·표의 이름 변경이나 삭제는 세 번에 나눠 배포한다: ① 새 열(표)을 추가하고 코드가 둘 다 읽고 쓰게 한다 → ② 코드를 새 것으로 전환한다 → ③ 다음 배포에서 옛 것을 지운다. `V3__song_artist.sql`의 `CHANGE COLUMN`과 데이터 `UPDATE`는 출시 전이라 한 번에 했다. 출시 뒤에는 이렇게 하지 않는다.
 - 한 파일에는 되도록 DDL 하나만 둔다. 중간에 실패하면 앞 문장만 남기 때문이다.
 
-마이그레이션이 실패했을 때(배포 출력에 `DEPLOY FAILED`, `journalctl -u musicletter@<새 슬롯> -n 100`에 `Migration ... failed`나 `Detected failed migration`):
+마이그레이션이 실패했을 때(배포 출력에 `DEPLOY FAILED`, `sudo docker logs --tail 100 ml-app-<새 슬롯>`에 `Migration ... failed`나 `Detected failed migration`. 멈춘 컨테이너의 출력은 그 슬롯을 다시 만들 때까지 남고, 같은 줄이 `/var/log/musicletter/app.log`에도 있다):
 
 1. 끌 것은 없다. 옛 슬롯이 그대로 서비스하고 새 슬롯은 `deploy.sh`가 껐다. `ROLLBACK FAILED`는 `rollback` 때나 옛 슬롯이 못 돌아올 때만 나온다.
-2. 실패한 마이그레이션을 찾는다: `sudo mysql musicletter -e "SELECT installed_rank, version, description, success FROM flyway_schema_history ORDER BY installed_rank"`에서 `success = 0`인 행. 그 마이그레이션 파일의 문장 중 어디까지 들어갔는지 `SHOW CREATE TABLE <표>`로 본다.
+2. 실패한 마이그레이션을 찾는다: `sudo /opt/musicletter/ml-sql.sh -e "SELECT installed_rank, version, description, success FROM flyway_schema_history ORDER BY installed_rank"`에서 `success = 0`인 행. 그 마이그레이션 파일의 문장 중 어디까지 들어갔는지 `SHOW CREATE TABLE <표>`로 본다.
 3. DDL만 남았으면 들어간 문장을 손으로 되돌린다(추가된 열·색인 `DROP` 등). 모두 되돌린 **뒤에만** `DELETE FROM flyway_schema_history WHERE success = 0;`을 실행한다. 순서를 바꾸면 다음 기동 때 같은 마이그레이션이 이미 있는 열에 부딪혀 또 실패한다.
-4. 데이터 `UPDATE`가 섞여 되돌리기 어렵다면 배포 직전 덤프로 돌아간다: `gunzip -c /var/backups/musicletter/ml-pre-deploy-<날짜>-<시각>.sql.gz | sudo mysql musicletter`. 덤프 뒤에 들어온 편지는 사라지므로 마지막 수단이다. `flyway_schema_history`도 덤프 시점으로 돌아가므로 3의 `DELETE`는 하지 않는다. 덤프는 그 안에 있던 표만 지우고 다시 만들므로, 실패한 마이그레이션이 새로 만든 표는 남는다. 복원 전에 `SHOW TABLES`로 보고 그런 표는 `DROP TABLE`로 지운다.
+4. 데이터 `UPDATE`가 섞여 되돌리기 어렵다면 배포 직전 덤프로 돌아간다: `gunzip -c /var/backups/musicletter/ml-pre-deploy-<날짜>-<시각>.sql.gz | sudo /opt/musicletter/ml-sql.sh`. 덤프 뒤에 들어온 편지는 사라지므로 마지막 수단이다. `flyway_schema_history`도 덤프 시점으로 돌아가므로 3의 `DELETE`는 하지 않는다. 덤프는 그 안에 있던 표만 지우고 다시 만들므로, 실패한 마이그레이션이 새로 만든 표는 남는다. 복원 전에 `SHOW TABLES`로 보고 그런 표는 `DROP TABLE`로 지운다.
 5. `curl -s http://127.0.0.1:8080/healthz`로 살아 있는 슬롯이 멀쩡한지 본다.
 6. 마이그레이션을 고쳐 다시 배포한다(기동할 것이 없다). 실패 기록을 지웠으므로 같은 버전 번호를 써도 된다.
 
@@ -216,14 +284,14 @@ Google Drive 사본으로 되돌리는 절차다. 출시 전에 로컬 Docker My
 1. 받기: 개인키가 있는 PC에서 `rclone copy gdrive:musicletter-backup/ml-<날짜>.sql.gz.age .`(또는 Drive 웹에서 내려받기).
 2. 복호화: `age -d -i musicletter-backup.key -o ml-<날짜>.sql.gz ml-<날짜>.sql.gz.age`. 개인키는 비밀번호 관리자에서 잠시 파일로 꺼냈다가, 끝나면 지운다.
 3. 시험 복원(로컬): `docker run -d --name ml-restore -e MYSQL_ROOT_PASSWORD=<임시> -e MYSQL_DATABASE=musicletter mysql:8.4` → `gunzip -c ml-<날짜>.sql.gz | docker exec -i ml-restore mysql -uroot -p<임시> musicletter`.
-4. 운영 복원: `scp`로 `.sql.gz`를 서버에 옮긴 뒤 살아 있는 슬롯을 `sudo systemctl stop musicletter@<슬롯>` → `gunzip -c ml-<날짜>.sql.gz | sudo mysql musicletter`. 덤프는 그 안의 표만 지우고 다시 만든다(이후에 생긴 표는 "DB 변경과 복구" 4번처럼 `SHOW TABLES`로 보고 지운다).
-5. 확인: `SELECT version, success FROM flyway_schema_history ORDER BY installed_rank;`의 마지막 버전이 지금 판의 마이그레이션과 같은지, `SELECT (SELECT COUNT(*) FROM member) m, (SELECT COUNT(*) FROM music_box) b, (SELECT COUNT(*) FROM letter) l, (SELECT COUNT(*) FROM report) r;`가 백업 시점과 맞는지 본다. 운영이면 살아 있는 슬롯을 `sudo systemctl start musicletter@<슬롯>` 하고 `curl -s http://127.0.0.1:8080/healthz`.
-6. 금칙어: `age -d -i <키> banned-words-<날짜>.txt.age > banned-words.txt`로 풀고, `/var/lib/musicletter/banned-words.txt`에 musicletter 소유로 넣은 뒤 재시작한다.
+4. 운영 복원: `scp`로 `.sql.gz`를 서버에 옮긴 뒤 살아 있는 슬롯을 `sudo docker stop -t 40 ml-app-<슬롯>` → `gunzip -c ml-<날짜>.sql.gz | sudo /opt/musicletter/ml-sql.sh`(ml-mysql 의 `musicletter`에 root 로 적재한다). 덤프는 그 안의 표만 지우고 다시 만든다(이후에 생긴 표는 "DB 변경과 복구" 4번처럼 `SHOW TABLES`로 보고 지운다).
+5. 확인(운영은 `sudo /opt/musicletter/ml-sql.sh`에서): `SELECT version, success FROM flyway_schema_history ORDER BY installed_rank;`의 마지막 버전이 지금 판의 마이그레이션과 같은지, `SELECT (SELECT COUNT(*) FROM member) m, (SELECT COUNT(*) FROM music_box) b, (SELECT COUNT(*) FROM letter) l, (SELECT COUNT(*) FROM report) r;`가 백업 시점과 맞는지 본다. 운영이면 멈춘 슬롯을 `sudo docker start ml-app-<슬롯>` 하고 `curl -s http://127.0.0.1:8080/healthz`.
+6. 금칙어: `age -d -i <키> banned-words-<날짜>.txt.age > banned-words.txt`로 풀고, `/var/lib/musicletter/banned-words.txt`에 musicletter 소유로 넣은 뒤(앱 컨테이너가 이 폴더를 그대로 붙인다) 관리 화면에서 금칙어를 다시 읽는다.
 7. 평문 덤프와 꺼낸 키 파일을 지운다(`docker rm -f ml-restore` 포함).
 
 ## 관리 화면 접속
 
-공개 도메인의 `/admin`은 cloudflared와 앱이 404로 막고, `http://<Tailscale IP>:8083`에서는 세션·CSRF 쿠키가 Secure라 브라우저가 저장하지 않는다. 그래서 SSH 터널로 서버의 nginx(8080)를 이 PC의 `localhost:8083`에 붙여 들어간다. nginx 가 살아 있는 슬롯으로 보내므로 어느 슬롯이 떠 있는지 몰라도 된다. nginx 는 Host(`localhost:8083`)를 그대로 넘기고 `X-Forwarded-For`에 자기 주소 127.0.0.1 만 붙이므로 앱은 루프백 요청으로 보아 관리 대역 검사를 통과하고, 로그인 콜백도 요청이 들어온 주소(`http://localhost:8083/login/oauth2/code/<제공자>`)로 돌아온다(`NginxFrontIntegrationTest`).
+공개 도메인의 `/admin`은 cloudflared와 앱이 404로 막고, `http://<Tailscale IP>:8083`에서는 세션·CSRF 쿠키가 Secure라 브라우저가 저장하지 않는다. 그래서 SSH 터널로 서버의 `127.0.0.1:8080`(ml-nginx)을 이 PC의 `localhost:8083`에 붙여 들어간다. ml-nginx 가 살아 있는 슬롯으로 보내므로 어느 슬롯이 떠 있는지 몰라도 된다. 터널로 들어온 요청은 Docker 가 게시한 포트를 지나 컨테이너 안에서 게이트웨이 172.31.240.1 에서 온 것으로 보이고, ml-nginx 는 Host(`localhost:8083`)를 그대로 넘기고 `X-Forwarded-For`에 게이트웨이만 붙인다. 앱(docker 프로필)은 게이트웨이를 관리 허용 대역으로 보아 통과시키고, 로그인 콜백도 요청이 들어온 주소(`http://localhost:8083/login/oauth2/code/<제공자>`)로 돌아온다. cloudflared 를 거친 요청은 같은 게이트웨이에서 와도 `CF-Connecting-IP`가 있어 404 다(`DockerFrontIntegrationTest`, 실제 Docker 에서는 `deploy/test/docker-stack-test.sh`).
 
 1. 이 PC에서 8083을 쓰는 것(로컬 `bootRun` 등)을 먼저 끈다. 콜백을 8083으로 등록했으므로 다른 포트로 바꾸면 로그인이 거절된다.
 2. 본인 터미널에서 터널을 연다(창을 열어 둔 동안 유지된다):
@@ -243,7 +311,8 @@ Google Drive 사본으로 되돌리는 절차다. 출시 전에 로컬 Docker My
 
 메트릭·로그는 서버의 Grafana Alloy(`deploy/alloy/config.alloy`)가 모아 Grafana Cloud(무료 플랜)로 보낸다. 서버에 Prometheus·Loki·Grafana 를 띄우지 않는 이유는 메모리(앱 1G + MySQL + Redis)와, 서버가 통째로 꺼진 것을 바깥에서 봐야 하기 때문이다(아래 "수집 끊김"). 보내는 곳은 `/etc/alloy/secrets.env` 의 주소·키뿐이라 다른 Prometheus·Loki 로 바꿔도 설정은 그대로다.
 
-- 모으는 것: 두 슬롯의 `/actuator/prometheus`(127.0.0.1:9083·9084, 15초, 라벨 `slot=blue|green`), 서버 CPU·메모리·디스크·부하·네트워크, `/var/log/musicletter/{app,access,admin}.log`, 저널(`musicletter@*`·nginx·alloy). 쉬는 슬롯의 `up=0` 은 정상이고 대시보드·경보는 두 슬롯을 합쳐(max/sum) 본다.
+- 모으는 것: 두 슬롯의 `/actuator/prometheus`(127.0.0.1:9083·9084, 15초, 라벨 `slot=blue|green`), 서버 CPU·메모리·디스크·부하·네트워크, `/var/log/musicletter/{app,access,admin}.log`(앱 컨테이너가 호스트 폴더에 그대로 쓴다), 저널(alloy. 전환 전 호스트 구성에서는 `musicletter@*`·nginx 도). 쉬는 슬롯의 `up=0` 은 정상이고 대시보드·경보는 두 슬롯을 합쳐(max/sum) 본다.
+- 컨테이너의 콘솔 출력은 저널이 아니라 Docker 로그(json-file, 10MB×3)에 남고 Alloy 는 모으지 않는다. 앱의 줄은 app.log 와 같고, JVM 기동 실패·메모리 부족 메시지처럼 로그 파일 밖의 출력은 `sudo docker logs ml-app-<슬롯>`, ml-nginx 오류 로그는 `sudo docker logs ml-nginx`에서 본다.
 - 로그 라벨은 `file`, `level`(app.log), `method`·`status`(access.log), `unit`·`level`(저널)뿐이다. uri·요청 ID 는 줄 안에서 `|= "..."` 로 찾는다. IP 원값은 애초에 파일에 없다.
 - 시리즈 수(무료 한도 1만): 지연 히스토그램은 SLO 버킷(50ms~5s, `application.yml`)만 내고 `*_created` 는 버린다. 서버 지표는 수집기 9개만 켠다. 앱의 `job` 태그(잡 이름)는 Prometheus 의 `job` 과 겹쳐 `exported_job` 으로 온다. 잡 마지막 성공 시각은 재시작·슬롯 교체 뒤에도 Redis(`ml:job:last:*`)에서 복원해 게이지가 비지 않는다.
 
@@ -270,8 +339,8 @@ GRAFANA_URL=https://<스택>.grafana.net GRAFANA_TOKEN=<서비스 계정 토큰>
 
 괴롭힘·스팸 편지가 몰릴 때 보내기를 모두 막는다.
 
-- `/etc/musicletter.env`에 `ML_RL_GLOBAL_SEND_PER_MIN=0`을 넣고 살아 있는 슬롯을 `sudo systemctl restart musicletter@<슬롯>` 한다(30초쯤 끊긴다. 급하지 않으면 같은 커밋으로 Actions 배포를 한 번 더 돌려 끊김 없이 새 env 로 띄운다). 모든 보내기가 "지금 보내는 사람이 많아요" 응답으로 막힌다. 박스 열람·수신함·공개 목록은 그대로다.
-- 풀 때는 그 줄을 지우고 다시 재시작한다.
+- `/etc/musicletter.env`에 `ML_RL_GLOBAL_SEND_PER_MIN=0`을 넣고 서버에서 같은 판을 다시 배포한다: `sudo /opt/musicletter/deploy.sh "$(sudo cut -d: -f2 /opt/musicletter/releases/CURRENT)"`(서버에 있는 이미지로 1분쯤, 끊기지 않는다. "설정"). `docker restart`는 env 를 다시 읽지 않으므로 쓰지 않는다. 모든 보내기가 "지금 보내는 사람이 많아요" 응답으로 막힌다. 박스 열람·수신함·공개 목록은 그대로다.
+- 풀 때는 그 줄을 지우고 다시 같은 판을 배포한다.
 - Redis가 내려가 있으면 발신 제한 전체가 꺼져(막지 않고 통과) 이 방법도 듣지 않는다. `/healthz`의 `redis`를 먼저 본다. Redis가 몇 분 넘게 응답하지 않으면 디스코드로 경보가 온다.
 
 ## 약관·처리방침 바꾸기
@@ -286,7 +355,7 @@ GRAFANA_URL=https://<스택>.grafana.net GRAFANA_TOKEN=<서비스 계정 토큰>
 
 ## 배포 뒤 확인
 
-1. `curl -s http://127.0.0.1:8080/healthz` → `{"db":"ok","redis":"ok","status":"ok"}`(nginx → 살아 있는 슬롯). 살아 있는 슬롯은 `cat /etc/nginx/musicletter-upstream.conf`(8083 blue, 8084 green)와 `systemctl is-active musicletter@blue musicletter@green`(하나만 active). 그 슬롯 포트로도 한 번: `curl -s http://127.0.0.1:8083/healthz`(green 이면 8084). 판은 `curl -s http://127.0.0.1:9083/actuator/info`(green 이면 9084)의 `build.commit`.
+1. `curl -s http://127.0.0.1:8080/healthz` → `{"db":"ok","redis":"ok","status":"ok"}`(ml-nginx → 살아 있는 슬롯). 살아 있는 슬롯은 `cat /opt/musicletter/nginx-upstream/upstream.conf`(172.31.240.21:8083 blue, 172.31.240.22:8084 green)와 `sudo docker ps -a --filter name=ml-app`(하나만 Up, 옛 슬롯은 Exited 로 남는다). ml-nginx·ml-mysql·ml-redis 는 `sudo docker ps`에서 Up(ml-mysql·ml-redis 는 healthy). 그 슬롯 포트로도 한 번: `curl -s http://127.0.0.1:8083/healthz`(green 이면 8084). 판은 `curl -s http://127.0.0.1:9083/actuator/info`(green 이면 9084)의 `build.commit`.
 2. 바깥에서 `https://<도메인>/admin`·`/api/admin/dashboard` → 404. SSH 터널("관리 화면 접속")로 `http://localhost:8083/admin`에 들어가 관리자로 로그인 → 대시보드가 열린다 → 7번의 신고를 조치(숨김 등)하면 성공하고 신고자 결과 메일이 온다.
 3. 카카오·Google로 가입(만 14세 확인 화면) → 박스 만들기 → 다른 기기·시크릿 창에서 노래 보내기.
 4. 이메일 인증 → 새 편지 알림 메일, 카카오 연결 → 나에게 보내기 알림. 카카오 알림의 버튼을 눌러 서비스 화면이 열리는지 본다(열리지 않으면 세션 0의 3번 Web 사이트 도메인 등록).
@@ -295,7 +364,7 @@ GRAFANA_URL=https://<스택>.grafana.net GRAFANA_TOKEN=<서비스 계정 토큰>
 7. 편지 공개 → 박스 페이지·스토리 카드 저장, 다른 회원으로 공개 신고 → 디스코드 알림 → 관리 화면 조치 → 신고자 결과 메일(신고한 회원이 알림용 이메일을 인증해 두어야 온다).
 8. 관리 화면 대시보드의 쿼터·메일 예산·잡 마지막 성공 시각.
 9. 카카오 시험 계정으로 가입 → 탈퇴한 뒤, 카카오 계정의 [연결된 서비스 관리]에서 Music Letter 가 사라졌는지 본다. 카카오 알림을 해제했을 때는 동의 항목에서 카카오톡 메시지 전송이 빠졌는지 본다.
-10. 시험 데이터 정리. 화면에서 시험 박스를 지우고 시험 계정은 탈퇴한 뒤, `sudo mysql musicletter` 한 세션에서 차례로 실행한다(임시 표는 세션이 끝나면 사라진다). 관리자 계정은 남기므로 '수신자 7일 재방문' 분모에 1명 남는다.
+10. 시험 데이터 정리. 화면에서 시험 박스를 지우고 시험 계정은 탈퇴한 뒤, `sudo /opt/musicletter/ml-sql.sh` 한 세션에서 차례로 실행한다(임시 표는 세션이 끝나면 사라진다). 관리자 계정은 남기므로 '수신자 7일 재방문' 분모에 1명 남는다.
 
     ```sql
     -- 1) 시험 박스 찾기. 화면에서 지운 박스는 status = DELETED 로 남는다.
@@ -323,7 +392,7 @@ GRAFANA_URL=https://<스택>.grafana.net GRAFANA_TOKEN=<서비스 계정 토큰>
     ```
 
     지우는 범위는 탈퇴한 계정의 기록, 시험 박스에 남은 기록, 그 박스에 편지를 보낸 브라우저의 검색·링크 기록(박스 없는 것만)이다. 2주 신호는 `event_log`·`music_box`에서 바로 세므로 지우는 즉시 맞는다. 출시 뒤 날짜에 시험 기록이 섞였다면 관리 화면 잡 목록에서 '일일 집계'를 실행한다(어제까지 3일을 다시 센다).
-11. Grafana 대시보드 "Music Letter": "활성 슬롯" 에 새 슬롯만 UP 이고 "가동 시간" 이 0 부터 다시 센다. "잡 마지막 성공" 이 재시작 뒤에도 비어 있지 않다(Redis 에서 복원). 로그 패널(app.log·접속 로그·저널)에 배포 뒤 줄이 들어온다.
+11. Grafana 대시보드 "Music Letter": "활성 슬롯" 에 새 슬롯만 UP 이고 "가동 시간" 이 0 부터 다시 센다. "잡 마지막 성공" 이 재시작 뒤에도 비어 있지 않다(Redis 에서 복원). 로그 패널(app.log·접속 로그)에 배포 뒤 줄이 들어온다.
 12. Alerting → Alert rules 에서 "앱 다운"·"수집 끊김" 이 Normal 이고, 배포 중 울린 것이 있으면 풀렸는지 본다.
 
 ## 인앱 브라우저 실기기 점검
