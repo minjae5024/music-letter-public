@@ -1,4 +1,4 @@
-/* Pretendard (SIL OFL 1.1), dynamic subset, weights 300/400/600/700. 300(Light)은 랜딩 잠금화면 시계에만 쓴다(2026-10-25 추가, v1.3.9). */
+/* Pretendard (SIL OFL 1.1), dynamic subset, weights 300/400/600/700. 300(Light)은 랜딩 잠금화면 시계에만 쓴다(2026-10-25 추가, v1.3.9). 이 파일을 바꾸면 index.html 의 ?v= 를 올린다(운영은 7일 캐시). */
 @font-face {
 	font-family: 'Pretendard';
 	font-style: normal;
