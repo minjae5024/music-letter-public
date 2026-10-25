@@ -43,3 +43,6 @@ deploy/*.draft.txt
 
 # 에이전트 작업 폴더(Claude Code worktree)
 .claude/
+
+# 디자인 도구(Impeccable) 작업 결과·로컬 설정
+.impeccable/
