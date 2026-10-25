@@ -67,6 +67,7 @@ export default function BoxNew() {
             </span>
           </p>
           <Seg
+            label="봉인"
             value={sealMode}
             options={[
               { value: 'none', label: '바로 열기' },

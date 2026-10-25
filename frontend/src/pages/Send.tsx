@@ -5,7 +5,6 @@ import { api, ApiError, beacon } from '../api'
 import type { SearchItem, SendPage, SendRequest, Sent } from '../types'
 import { Profile, Seg, Spinner, count } from '../components/Ui'
 import { useSession } from '../components/Session'
-import { useToast } from '../components/Toast'
 import Turnstile from '../components/Turnstile'
 import { detectInApp, externalUrl } from '../inapp'
 import ErrorPage from './ErrorPage'
@@ -26,22 +25,41 @@ function sameTerm(a: string) {
   return a.trim().replace(/\s+/g, ' ').toLowerCase()
 }
 
+/**
+ * 적던 내용. 앱 안 브라우저는 유튜브에 다녀오거나 봇 확인 화면으로 넘어갔다 돌아올 때 화면을 새로 그려 입력이 사라지므로
+ * 같은 탭 안에서만 남는 sessionStorage 에 둔다. 고른 영상은 링크만 남기고 돌아와서 다시 확인한다.
+ */
+type Draft = { mode: Mode; anon: 'anon' | 'nick'; nickname: string; songTitle: string; songArtist: string; message: string; url: string }
+
+function draftKey(slug: string) {
+  return `ml-draft-${slug}`
+}
+
+function readDraft(slug: string): Partial<Draft> {
+  try {
+    const raw = sessionStorage.getItem(draftKey(slug))
+    return raw ? (JSON.parse(raw) as Partial<Draft>) : {}
+  } catch {
+    return {}
+  }
+}
+
 export default function Send() {
   const { slug = '' } = useParams()
   const navigate = useNavigate()
-  const { toast } = useToast()
   const { session } = useSession()
   const siteKey = session?.site.turnstileSiteKey ?? null
   const inApp = useMemo(() => detectInApp(), [])
+  const [draft] = useState(() => readDraft(slug))
   const [page, setPage] = useState<SendPage | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
 
-  const [anon, setAnon] = useState<'anon' | 'nick'>('anon')
-  const [nickname, setNickname] = useState('')
-  const [mode, setMode] = useState<Mode>('text')
-  const [songTitle, setSongTitle] = useState('')
-  const [songArtist, setSongArtist] = useState('')
-  const [message, setMessage] = useState('')
+  const [anon, setAnon] = useState<'anon' | 'nick'>(draft.anon === 'nick' ? 'nick' : 'anon')
+  const [nickname, setNickname] = useState(draft.nickname ?? '')
+  const [mode, setMode] = useState<Mode>(draft.mode === 'search' || draft.mode === 'url' ? draft.mode : 'text')
+  const [songTitle, setSongTitle] = useState(draft.songTitle ?? '')
+  const [songArtist, setSongArtist] = useState(draft.songArtist ?? '')
+  const [message, setMessage] = useState(draft.message ?? '')
   const [video, setVideo] = useState<SearchItem | null>(null)
   const [preview, setPreview] = useState(false)
   const [q, setQ] = useState('')
@@ -49,7 +67,7 @@ export default function Send() {
   const [searchStatus, setSearchStatus] = useState('')
   const [searchOff, setSearchOff] = useState(false)
   const [searching, setSearching] = useState(false)
-  const [url, setUrl] = useState('')
+  const [url, setUrl] = useState(draft.url ?? '')
   const [urlStatus, setUrlStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState('')
@@ -63,6 +81,8 @@ export default function Send() {
   const titleRef = useRef<HTMLInputElement>(null)
   const artistRef = useRef<HTMLInputElement>(null)
   const messageRef = useRef<HTMLTextAreaElement>(null)
+  const submitRef = useRef<HTMLButtonElement>(null)
+  const [submitBelow, setSubmitBelow] = useState(false) // 보내기 버튼이 화면 아래 밖에 있는지(휴대폰 고정 버튼용)
   const searchingRef = useRef(false)
   const searchedRef = useRef('') // 결과를 받은 마지막 검색어
   const askedRef = useRef('') // 마지막으로 확인을 요청한 링크
@@ -80,12 +100,57 @@ export default function Send() {
       .catch((e) => setError(e instanceof ApiError ? e : new ApiError(500, 'ERROR', '')))
   }, [slug])
 
+  // 적던 내용을 남겨 둔다. 모두 비었으면 지운다. 저장소를 끈 웹뷰에서는 조용히 넘어간다.
+  useEffect(() => {
+    try {
+      if (!songTitle && !songArtist && !message && !nickname && !url && mode === 'text' && anon === 'anon') {
+        sessionStorage.removeItem(draftKey(slug))
+      } else {
+        const d: Draft = { mode, anon, nickname, songTitle, songArtist, message, url }
+        sessionStorage.setItem(draftKey(slug), JSON.stringify(d))
+      }
+    } catch {
+      // 무시
+    }
+  }, [slug, mode, anon, nickname, songTitle, songArtist, message, url])
+
+  // 돌아왔을 때 남겨 둔 링크는 다시 확인해 고른 영상으로 되돌린다(영상 자체는 저장하지 않는다).
+  useEffect(() => {
+    if (page && mode === 'url' && url && YT_URL.test(url.trim()) && !askedRef.current) void resolve(url)
+  }, [page]) // 처음 자료가 온 뒤 한 번만
+
+  // 보내기 버튼이 화면 아래로 벗어나 있으면 휴대폰에서 고정 버튼을 보인다.
+  useEffect(() => {
+    const el = submitRef.current
+    if (!el || !('IntersectionObserver' in window)) return
+    const observer = new IntersectionObserver(([e]) => setSubmitBelow(!e.isIntersecting && e.boundingClientRect.top > 0))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [page])
+
   if (error) return <ErrorPage status={error.status} message={error.message} />
   if (!page) return <div className="wrap"><Spinner /></div>
   const { box } = page
 
   const songReady = mode === 'text' ? count(songTitle.trim()) > 0 && count(songTitle) <= SONG_MAX : video !== null
   const ready = songReady && count(message) <= MSG_MAX && count(songArtist) <= ARTIST_MAX && (anon === 'anon' || nickname.trim())
+
+  /** 보내기 버튼 바로 위 한 줄: 아직 못 보내면 그 이유, 보낼 수 있으면 어떻게 도착하는지. */
+  const hint = page.paused
+    ? '지금은 편지를 받지 않는 박스예요.'
+    : !songReady
+      ? mode === 'text'
+        ? '노래 제목을 적으면 보낼 수 있어요.'
+        : '노래를 고르면 보낼 수 있어요.'
+      : count(message) > MSG_MAX
+        ? `편지가 ${MSG_MAX}자를 넘었어요.`
+        : anon === 'nick' && !nickname.trim()
+          ? '별명을 적으면 보낼 수 있어요.'
+          : box.sealed
+            ? `봉인된 박스라 ${box.sealUntilText}에 열려요. 보낸 뒤엔 고칠 수 없어요.`
+            : anon === 'anon'
+              ? '익명으로 바로 도착해요. 보낸 뒤엔 고칠 수 없어요.'
+              : `'${nickname.trim()}' 별명으로 도착해요. 보낸 뒤엔 고칠 수 없어요.`
 
   // 검색 한 번이 하루 쿼터(회당 100유닛)를 쓰므로, 기다리는 중 다시 누르기와 같은 검색어 재요청을 막는다.
   async function search() {
@@ -239,15 +304,15 @@ export default function Send() {
         if (err.code === 'TURNSTILE_FAILED') setFormError(err.message)
         return
       }
-      const msg = err instanceof ApiError ? err.message : '보내지 못했어요. 잠시 뒤에 다시 해 주세요.'
-      setFormError(msg)
-      toast(msg, 'err')
+      // 오류는 버튼 위 한 곳에만 보인다(role=alert 가 읽어 준다). 칸을 알 수 있으면 그 칸으로 간다.
+      setFormError(err instanceof ApiError ? err.message : '보내지 못했어요. 잠시 뒤에 다시 해 주세요.')
       setBusy(false)
       if (err instanceof ApiError) fieldFor(err)?.focus()
       return
     }
     // 저장소를 끈 웹뷰에서도 보낸 편지는 완료 화면으로 간다(location.state 로 넘긴다).
     try {
+      sessionStorage.removeItem(draftKey(slug))
       sessionStorage.setItem(`ml-sent-${slug}`, JSON.stringify(sent))
     } catch {
       // 무시
@@ -259,11 +324,11 @@ export default function Send() {
     <div className="wrap stack-lg">
       <Profile
         compact
-        kicker="누군가의 취향이, 나에게 닿는 곳"
         title={box.title}
         description={box.description}
         stats={[{ label: '도착한 편지', value: box.letterCount }]}
         sealed={box.sealed}
+        foot={box.owner ? undefined : '가입 없이, 익명으로 노래 한 곡과 짧은 편지를 보낼 수 있어요.'}
       />
 
       {box.owner && (
@@ -281,15 +346,15 @@ export default function Send() {
         </div>
       )}
       {page.paused && <div className="notice warn">{page.pausedMessage}</div>}
-      {formError && <div className="notice err">{formError}</div>}
 
       <form className="composer" onSubmit={submit}>
         <section className="section">
-          <p className="section-title">
+          <h2 className="section-title">
             <User size={16} />
             보내는 사람
-          </p>
+          </h2>
           <Seg
+            label="보내는 사람 표시"
             value={anon}
             options={[
               { value: 'anon', label: '익명' },
@@ -303,10 +368,10 @@ export default function Send() {
         </section>
 
         <section className="section">
-          <p className="section-title">
+          <h2 className="section-title">
             <Music2 size={16} />
             노래
-          </p>
+          </h2>
           {mode === 'text' && (
             <div className="pair">
               <input
@@ -476,16 +541,17 @@ export default function Send() {
         </section>
 
         <section className="section">
-          <label className="section-title" htmlFor="message" style={{ justifyContent: 'space-between' }}>
-            <span className="row" style={{ gap: 8 }}>
+          <h2 className="section-title" style={{ justifyContent: 'space-between' }}>
+            <label htmlFor="message" className="row" style={{ gap: 8 }}>
               <Mail size={16} />
               편지
-            </span>
-            <span className={`counter${count(message) > MSG_MAX ? ' over' : ''}`}>
+            </label>
+            <span id="message-count" className={`counter${count(message) > MSG_MAX ? ' over' : ''}`}>
               {count(message)} / {MSG_MAX}
             </span>
-          </label>
-          <textarea ref={messageRef} id="message" className="textarea" maxLength={200} rows={4} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="이 노래를 고른 이유 (선택)" />
+          </h2>
+          {/* 글자 수는 입력 길이가 아니라 count()(코드 포인트)로 세므로 maxLength 는 넉넉히 두고 넘으면 보내기만 막는다. */}
+          <textarea ref={messageRef} id="message" className="textarea" maxLength={200} rows={4} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="이 노래를 고른 이유 (선택)" aria-describedby="message-count" />
         </section>
 
         <div>
@@ -518,22 +584,34 @@ export default function Send() {
               )}
             </div>
           )}
-          <ul className="send-notes help">
-            <li>받은 사람이 이 편지를 공개 페이지·공유 카드로 올릴 수 있어요.</li>
-            <li>
-              악용 대응을 위해 브라우저 구분값·IP의 해시와 브라우저 정보를 {session?.retention.senderLogDays ?? 90}일 보관해요.{' '}
-              <Link to="/p/privacy">개인정보처리방침</Link>
-            </li>
-          </ul>
-          <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={!ready || busy || page.paused}>
+          <p id="send-hint" className="help center" style={{ margin: '0 0 10px' }}>
+            {hint}
+          </p>
+          <button ref={submitRef} type="submit" className="btn btn-primary btn-lg btn-block" disabled={!ready || busy || page.paused} aria-describedby="send-hint">
             <SendIcon size={17} />
             {busy ? '보내는 중…' : '보내기'}
           </button>
-          <p className="help center">
-            보낸 편지는 보낸 사람도 고치거나 지울 수 없어요. 문제가 있는 편지는 받은 사람이 지우거나 누구나 <Link to="/p/report">신고</Link>할 수 있어요.{' '}
-            <Link to="/p/terms">이용약관</Link>
-          </p>
+          <details className="fine">
+            <summary>공개·보관 안내</summary>
+            <ul>
+              <li>받은 사람이 이 편지를 공개 페이지·공유 카드에 올릴 수 있어요.</li>
+              <li>
+                보낸 편지는 보낸 사람도 고치거나 지울 수 없어요. 문제가 있는 편지는 받은 사람이 지우거나 누구나 <Link to="/p/report">신고</Link>할 수 있어요.
+              </li>
+              <li>
+                악용에 대응하기 위해 브라우저 구분값과 IP 주소를 알아볼 수 없게 바꾼 값(해시)으로 {session?.retention.senderLogDays ?? 90}일 보관해요.{' '}
+                <Link to="/p/privacy">개인정보처리방침</Link> · <Link to="/p/terms">이용약관</Link>
+              </li>
+            </ul>
+          </details>
         </div>
+        {/* 휴대폰에서 보내기 버튼이 화면 아래 밖에 있고 보낼 준비가 됐으면 아래에 붙는 버튼(720px 이상에서는 숨김). */}
+        {ready && !busy && !page.paused && submitBelow && (
+          <button type="submit" className="btn btn-primary btn-lg sticky-cta show" aria-hidden="true" tabIndex={-1}>
+            <SendIcon size={17} />
+            보내기
+          </button>
+        )}
       </form>
 
       <nav className="row-wrap" style={{ justifyContent: 'center' }}>

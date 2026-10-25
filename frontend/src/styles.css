@@ -163,8 +163,15 @@ p { margin: 0; }
 .counter { color: var(--muted); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .counter.over { color: var(--danger); }
 .help { margin-top: 6px; color: var(--muted); font-size: 13px; }
-/* 보내기 버튼 바로 위의 보내는 사람 안내 두 줄 */
-.send-notes { margin: 0 0 12px; padding-left: 18px; line-height: 1.5; }
+/* 보내기 버튼 아래 접힌 안내(공개·보관). 펼치기 전에는 한 줄만 보인다. */
+.fine { margin-top: 12px; color: var(--muted); font-size: 13px; line-height: 1.6; text-align: center; }
+.fine summary { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 4px; list-style: none; color: var(--muted); cursor: pointer; }
+.fine summary::-webkit-details-marker { display: none; }
+.fine summary::after { content: ''; width: 6px; height: 6px; margin-top: -3px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform 0.15s; }
+.fine[open] summary::after { margin-top: 3px; transform: rotate(-135deg); }
+.fine summary:hover { color: var(--text); }
+.fine ul { margin: 4px 0 0; padding-left: 18px; text-align: left; }
+.fine li + li { margin-top: 4px; }
 .pair { display: grid; grid-template-columns: 3fr 2fr; gap: 8px; }
 .check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
 .check + .check { margin-top: 14px; }
@@ -207,7 +214,7 @@ p { margin: 0; }
 .profile .stats .sep { width: 1px; height: 12px; background: var(--line-2); }
 .profile .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 20px; }
 .profile .foot { margin-top: 14px; color: var(--faint); font-size: 12.5px; }
-.profile.compact .emblem { width: 150px; margin-bottom: 10px; }
+.profile.compact .emblem { width: 120px; margin-bottom: 8px; }
 .profile.compact h1 { font-size: 24px; }
 .sealed-tag { display: inline-flex; align-items: center; gap: 5px; color: #c9bfe0; }
 

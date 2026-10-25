@@ -1,9 +1,9 @@
 import { Music2 } from 'lucide-react'
 
-/** 민트색 봉투에서 살짝 꺼낸 레코드. 박스 머리와 첫 화면의 상징 그림. */
+/** 민트색 봉투에서 살짝 꺼낸 레코드. 박스 머리와 첫 화면의 상징 그림. 장식이라 스크린 리더에는 숨긴다. */
 export function Emblem() {
   return (
-    <svg viewBox="0 0 220 156" role="img" aria-label="편지 봉투에서 꺼낸 레코드">
+    <svg viewBox="0 0 220 156" aria-hidden="true" focusable="false">
       <ellipse cx="110" cy="142" rx="69" ry="5" fill="#0d1115" opacity=".4" />
       <g transform="rotate(11 139 69)">
         <circle cx="139" cy="66" r="55" fill="#1f252c" stroke="#5f7a72" strokeWidth="1" />

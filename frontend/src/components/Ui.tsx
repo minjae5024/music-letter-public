@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft, LockKeyhole, Mail } from 'lucide-react'
 import { Emblem } from './Artwork'
@@ -127,11 +127,40 @@ export function StickyCta({ targetId, to, children }: { targetId: string; to: st
   )
 }
 
-export function Seg<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+type SegProps<T extends string> = { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label?: string }
+
+/** 라디오 버튼 묶음. 고른 칸만 Tab 에 걸리고 화살표 키로 옮긴다(라디오 그룹의 키보드 규칙). */
+export function Seg<T extends string>({ value, options, onChange, label }: SegProps<T>) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([])
+  function move(from: number, step: number) {
+    const to = (from + step + options.length) % options.length
+    onChange(options[to].value)
+    refs.current[to]?.focus()
+  }
   return (
-    <div className="seg" role="radiogroup">
-      {options.map((o) => (
-        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} className={o.value === value ? 'on' : ''} onClick={() => onChange(o.value)}>
+    <div className="seg" role="radiogroup" aria-label={label}>
+      {options.map((o, i) => (
+        <button
+          key={o.value}
+          ref={(el) => {
+            refs.current[i] = el
+          }}
+          type="button"
+          role="radio"
+          aria-checked={o.value === value}
+          tabIndex={o.value === value ? 0 : -1}
+          className={o.value === value ? 'on' : ''}
+          onClick={() => onChange(o.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+              e.preventDefault()
+              move(i, 1)
+            } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              move(i, -1)
+            }
+          }}
+        >
           {o.label}
         </button>
       ))}
