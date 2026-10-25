@@ -14,6 +14,8 @@ export type Session = {
     devLogin: boolean
     /** 봇 확인(Cloudflare Turnstile) 위젯의 사이트 키. 꺼져 있으면 null. */
     turnstileSiteKey: string | null
+    /** 메일이 실제로 나가는지(ML_MAIL_MODE=log 면 false). false 면 보내는 사람의 이메일 알림 신청 칸을 숨긴다. */
+    mailEnabled: boolean
     operatorName: string
     termsVersion: string
     privacyVersion: string
@@ -69,6 +71,10 @@ export type Sent = {
   sealUntilText: string | null
   boxTitle: string
   notifyToken: string
+  /** 보내기 화면과 같은 기준(봉인 아님·공개 곡 있음)으로 "공개된 노래 보기"를 보일지. */
+  showSongs: boolean
+  /** 받은 사람의 공개 화면에 보일 모습(공개 화면용 타일). */
+  tile: Tile
 }
 
 export type Tile = {

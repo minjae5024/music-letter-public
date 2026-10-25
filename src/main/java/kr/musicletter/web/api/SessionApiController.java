@@ -59,6 +59,8 @@ public class SessionApiController {
         site.put("devLogin", props.devLogin());
         // 봇 확인 위젯의 사이트 키(공개 값). 꺼져 있으면 null 이고 화면은 위젯을 그리지 않는다.
         site.put("turnstileSiteKey", props.turnstile().enabled() ? props.turnstile().siteKey() : null);
+        // 메일이 로그 모드(ML_MAIL_MODE=log)면 보내는 사람의 이메일 알림 신청 칸을 화면에서 숨긴다. 신청해도 메일이 가지 않는다.
+        site.put("mailEnabled", !props.mail().logOnly());
         site.put("operatorName", props.operatorName());
         site.put("termsVersion", MemberTerms.TERMS_VERSION);
         site.put("privacyVersion", MemberTerms.PRIVACY_VERSION);

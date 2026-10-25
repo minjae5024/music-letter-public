@@ -120,6 +120,7 @@ class WebIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.me").isEmpty())
                 .andExpect(jsonPath("$.csrfToken").isNotEmpty())
                 .andExpect(jsonPath("$.site.contactEmail").value("report@test.local"))
+                .andExpect(jsonPath("$.site.mailEnabled").value(true)) // 테스트는 GreenMail 로 실제 발송 경로를 쓴다
                 .andExpect(jsonPath("$.retention.senderLogDays").value(90));
         assertThat(redis.keys("ml:sess:*")).isEmpty();
     }
@@ -189,6 +190,12 @@ class WebIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.boxTitle").value("출근길에 들을 노래"))
                 .andExpect(jsonPath("$.letterPublicId").isNotEmpty())
                 .andExpect(jsonPath("$.notifyToken").isNotEmpty())
+                // 완료 화면이 그릴 타일은 공개 화면용(주인 값 없음)이고, 공개 곡이 없으니 "공개된 노래 보기"는 숨긴다.
+                .andExpect(jsonPath("$.showSongs").value(false))
+                .andExpect(jsonPath("$.tile.from").value("회사 옆자리"))
+                .andExpect(jsonPath("$.tile.nicknamed").value(true))
+                .andExpect(jsonPath("$.tile.id").isEmpty())
+                .andExpect(jsonPath("$.tile.message").value("월요일 아침마다 듣는 노래야"))
                 .andReturn();
         // 보내기에는 세션이 생기지 않는다(완료 화면 값은 화면이 들고 간다).
         assertThat(sent.getResponse().getCookie("ML_SESSION")).isNull();

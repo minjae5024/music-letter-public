@@ -23,6 +23,7 @@ import kr.musicletter.domain.LetterSource;
 import kr.musicletter.domain.MusicBox;
 import kr.musicletter.domain.ReportReason;
 import kr.musicletter.infra.crypto.Hashing;
+import kr.musicletter.infra.persistence.LetterRepository;
 import kr.musicletter.web.auth.MemberPrincipal;
 import kr.musicletter.web.support.ClientIp;
 import kr.musicletter.web.support.SenderIdentityService;
@@ -58,11 +59,13 @@ public class PublicApiController {
     private final Clock clock;
     private final MusicLetterProperties props;
     private final LetterViews views;
+    private final LetterRepository letters;
 
     public PublicApiController(PublicBoxService publicBoxes, SendLetterService sendService,
                                SenderNotifyService senderNotify, ReportService reports, YoutubeCatalog catalog,
                                SenderIdentityService senders, EventRecorder events, Hashing hashing, IdGenerator ids,
-                               Clock clock, MusicLetterProperties props, LetterViews views) {
+                               Clock clock, MusicLetterProperties props, LetterViews views, LetterRepository letters) {
+        this.letters = letters;
         this.publicBoxes = publicBoxes;
         this.sendService = sendService;
         this.senderNotify = senderNotify;
@@ -104,9 +107,14 @@ public class PublicApiController {
                 body.songTitle(), body.songArtist(), body.videoId(), body.videoUrl(), body.message(),
                 Dtos.flag(body.showNickname()), body.nickname(), sender.tokenHash(), hashing.ip(ip),
                 request.getHeader("User-Agent"), ip, body.turnstileToken()));
+        // 완료 화면이 "받은 사람에게는 이렇게 보여요"를 그리도록 방금 저장한 편지를 공개 화면용 타일로 준다.
+        Letter saved = letters.findByPublicId(outcome.letterPublicId()).orElseThrow();
+        MusicBox box = publicBoxes.activeBox(slug);
+        boolean sealed = box.isSealed(clock.instant());
         return new Dtos.Sent(slug, outcome.letterPublicId(), outcome.seq(), outcome.sealed(),
                 outcome.sealUntil() == null ? null : Times.full(outcome.sealUntil()), outcome.boxTitle(),
-                senderNotify.issueToken(outcome.letterPublicId()));
+                senderNotify.issueToken(outcome.letterPublicId()), !sealed && box.getPublishedCount() > 0,
+                views.tile(saved, false, slug));
     }
 
     @PostMapping("/api/boxes/{slug}/letters/{publicId}/notify")

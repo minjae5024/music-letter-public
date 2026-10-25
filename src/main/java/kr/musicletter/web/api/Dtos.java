@@ -29,8 +29,12 @@ public final class Dtos {
                               String turnstileToken) {
     }
 
+    /**
+     * 보낸 직후 완료 화면 값. tile 은 받은 사람의 공개 화면에 보일 모습(공개 화면용 타일, 주인 값 없음),
+     * showSongs 는 보내기 화면과 같은 기준(봉인 아님·공개 곡 있음)으로 "공개된 노래 보기"를 보일지.
+     */
     public record Sent(String slug, String letterPublicId, int seq, boolean sealed, String sealUntilText,
-                       String boxTitle, String notifyToken) {
+                       String boxTitle, String notifyToken, boolean showSongs, LetterTile tile) {
     }
 
     public record Reason(String name, String label) {

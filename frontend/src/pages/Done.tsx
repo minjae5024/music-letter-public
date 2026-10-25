@@ -2,18 +2,25 @@ import { useState } from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
 import { Bell, Check } from 'lucide-react'
 import { api, ApiError, beacon } from '../api'
-import type { Sent } from '../types'
-import { Emblem } from '../components/Artwork'
+import type { Sent, Tile } from '../types'
+import { Stamp } from '../components/Artwork'
+import { useSession } from '../components/Session'
+import { TileArt } from '../components/Tiles'
 
 export default function Done() {
   const { slug = '' } = useParams()
   const location = useLocation()
+  const { session } = useSession()
   const sent: Sent | null = (location.state as Sent | null) ?? readStored(slug)
   const [email, setEmail] = useState('')
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
 
   if (!sent) return <Navigate to={`/b/${slug}`} replace />
+  // 예전 판에서 저장해 둔 값에는 타일이 없을 수 있다.
+  const tile: Tile | undefined = sent.tile ?? undefined
+  // 메일이 나가지 않는 설정(로그 모드)이면 신청 칸을 보이지 않는다. 신청해도 알림이 가지 않는다.
+  const mailEnabled = session?.site.mailEnabled === true
 
   async function subscribe(e: React.FormEvent) {
     e.preventDefault()
@@ -34,11 +41,7 @@ export default function Done() {
   return (
     <div className="wrap stack-lg">
       <section className="hero" style={{ paddingTop: 8 }}>
-        <div className="emblem" style={{ width: 180 }}>
-          <Emblem />
-        </div>
-        <span className="kicker">Sent with love</span>
-        <h1 style={{ marginTop: 8 }}>보냈어요</h1>
+        <h1>보냈어요</h1>
         <p className="lead" style={{ marginTop: 10 }}>
           <b>{sent.boxTitle}</b>에 온 <b>{sent.seq}</b>통째 편지예요.
           {sent.sealed && sent.sealUntilText && (
@@ -50,37 +53,64 @@ export default function Done() {
         </p>
       </section>
 
-      <section className="card stack">
-        <p className="label" style={{ marginBottom: 0 }}>
-          <span className="row" style={{ gap: 8 }}>
-            <Bell size={16} className="accent" />
-            주인이 편지를 열면 알림 받기
-          </span>
-        </p>
-        {result ? (
-          <p className={`notice ${result.ok ? 'ok' : 'err'}`} role="status">
-            {result.ok && <Check size={14} style={{ verticalAlign: -2, marginRight: 6 }} />}
-            {result.text}
+      {tile && (
+        <section className="stack" aria-label="보낸 편지">
+          {/* 받은 사람의 화면에 놓일 그대로의 타일. 보낸 순간의 그림은 이것 하나다. */}
+          <figure className="sent-letter">
+            <TileArt tile={tile}>
+              <Stamp />
+            </TileArt>
+            <figcaption>
+              <span className="tile-title">{tile.title}</span>
+              {tile.artist && <span className="tile-sub">{tile.artist}</span>}
+              <span className="tile-from">
+                from. <b>{tile.from}</b>
+                {tile.nicknamed && <span className="tag">(별명)</span>}
+              </span>
+            </figcaption>
+          </figure>
+          <p className="help center" style={{ marginTop: 0 }}>
+            {sent.sealed ? '봉인이 열리면 받은 사람에게 이렇게 보여요.' : '받은 사람에게는 이렇게 보여요.'}
           </p>
-        ) : (
-          <form className="search-row" onSubmit={subscribe}>
-            <input className="input" type="email" required autoComplete="email" placeholder="이메일" aria-label="알림 받을 이메일" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <button className="btn" type="submit" disabled={busy}>
-              신청
-            </button>
-          </form>
-        )}
-        <p className="help">한 번만 보내고 주소는 바로 지워요. 10분 안에 신청해 주세요.</p>
-      </section>
+        </section>
+      )}
 
-      <div className="stack">
+      {mailEnabled && (
+        <section className="card stack">
+          <p className="label" style={{ marginBottom: 0 }}>
+            <span className="row" style={{ gap: 8 }}>
+              <Bell size={16} className="accent" />
+              주인이 편지를 열면 알림 받기
+            </span>
+          </p>
+          {result ? (
+            <p className={`notice ${result.ok ? 'ok' : 'err'}`} role="status">
+              {result.ok && <Check size={14} style={{ verticalAlign: -2, marginRight: 6 }} />}
+              {result.text}
+            </p>
+          ) : (
+            <form className="search-row" onSubmit={subscribe}>
+              <input className="input" type="email" required autoComplete="email" placeholder="이메일" aria-label="알림 받을 이메일" value={email} onChange={(e) => setEmail(e.target.value)} />
+              <button className="btn" type="submit" disabled={busy}>
+                신청
+              </button>
+            </form>
+          )}
+          <p className="help">알림은 한 번만 가고 주소는 바로 지워요. 신청은 10분 안에만 할 수 있어요.</p>
+        </section>
+      )}
+
+      <section className="stack">
+        <p className="pitch">링크 하나 걸어 두면, 친구들이 고른 노래가 내게도 모여요.</p>
         <Link className="btn btn-primary btn-block btn-lg" to="/me/boxes/new" onClick={() => beacon({ type: 'SEND_CTA_CLICK', box: slug, kind: 'done' })}>
           나도 뮤직박스 만들기
         </Link>
-        <Link className="btn btn-ghost btn-block" to={`/b/${slug}/songs`}>
-          공개된 노래 보기
-        </Link>
-      </div>
+        {sent.showSongs && (
+          <Link className="btn btn-ghost btn-block" to={`/b/${slug}/songs`}>
+            공개된 노래 보기
+          </Link>
+        )}
+      </section>
     </div>
   )
 }

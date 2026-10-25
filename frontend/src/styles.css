@@ -251,6 +251,13 @@ p { margin: 0; }
 .tile.blocked:hover { transform: none; }
 .tile.blocked .tile-art { opacity: 0.5; }
 
+/* 완료 화면: 방금 보낸 편지를 받은 사람의 타일 그대로 보여 준다. 올라오는 움직임 하나가 보낸 순간의 표시다. */
+.sent-letter { display: grid; justify-items: center; width: 180px; margin: 0 auto; text-align: center; animation: rise 0.45s cubic-bezier(0.16, 1, 0.3, 1); }
+.sent-letter .tile-art { width: 100%; }
+.sent-letter figcaption { width: 100%; margin-top: 10px; }
+.sent-letter .tile-title { margin-top: 0; }
+.pitch { color: var(--muted); font-size: 15px; text-align: center; }
+
 /* 플레이어·공개 편지 */
 .player-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 200px; overflow: hidden; border-radius: 14px; background: #000; }
 .player-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
@@ -313,7 +320,7 @@ p { margin: 0; }
 .card-choice .shape-og { width: 72px; height: 36px; }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .modal, .modal-backdrop, .tile, .tile-art img, .profile .emblem { animation: none; transition: none; } }
+@media (prefers-reduced-motion: reduce) { .modal, .modal-backdrop, .tile, .tile-art img, .profile .emblem, .sent-letter { animation: none; transition: none; } }
 
 /* 토스트 */
 .toast { position: fixed; left: 50%; bottom: 24px; z-index: 100; display: flex; align-items: center; gap: 9px; max-width: calc(100% - 32px); padding: 13px 18px; border: 1px solid var(--accent-line); border-radius: 12px; background: #27423a; color: #e4f4ec; font-size: 14px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); transform: translateX(-50%); animation: rise 0.18s ease-out; }
