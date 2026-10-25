@@ -322,7 +322,7 @@ p { margin: 0; }
 .card-choice .shape-og { width: 72px; height: 36px; }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .modal, .modal-backdrop, .tile, .tile-art img, .profile .emblem, .sent-letter { animation: none; transition: none; } }
+@media (prefers-reduced-motion: reduce) { .modal, .modal-backdrop, .tile, .tile-art img, .profile .emblem, .sent-letter, .lock-noti { animation: none; transition: none; } }
 
 /* 토스트 */
 .toast { position: fixed; left: 50%; bottom: 24px; z-index: 100; display: flex; align-items: center; gap: 9px; max-width: calc(100% - 32px); padding: 13px 18px; border: 1px solid var(--accent-line); border-radius: 6px; background: #27423a; color: #e4f4ec; font-size: 14px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); transform: translateX(-50%); animation: rise 0.18s ease-out; }
@@ -336,14 +336,53 @@ p { margin: 0; }
 .hero .emblem svg { display: block; width: 100%; height: auto; overflow: visible; }
 .hero h1 { font-size: 32px; line-height: 1.25; }
 .hero h1 em { font-style: normal; color: var(--accent); }
-.hero .lead { max-width: 440px; margin-top: 14px; color: var(--muted); font-size: 16px; }
-.hero .cta { margin-top: 28px; width: 100%; max-width: 360px; }
-.steps { display: grid; gap: 10px; }
-.step { display: flex; gap: 14px; align-items: flex-start; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(46, 52, 61, 0.55); }
-.step .ico { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); }
-.step p { margin-top: 2px; color: var(--muted); font-size: 14px; }
-.preview-card { position: relative; overflow: hidden; }
-.preview-card .stamp { top: 16px; right: 16px; }
+.hero .lead { max-width: 440px; margin-top: 10px; color: var(--muted); font-size: 16px; }
+.hero .cta { margin-top: 20px; width: 100%; max-width: 360px; }
+/* 첫 화면 위: 내 잠금화면. 밤하늘이 배경화면이고 봉투·레코드 그림이 그 가운데 희미하게, 그 위로 알림이 뒤에서부터 한 장씩 올라온다. */
+/* 휴대폰에서는 화면 끝까지 펼친 진짜 잠금화면(틀 없음), 720px 이상에서는 가운데 선 폰 한 대. */
+.lock-screen { position: relative; margin: -28px -20px 0; padding: 34px 20px 22px; overflow: hidden; background: linear-gradient(180deg, rgba(27, 32, 38, 0.35), rgba(27, 32, 38, 0.85)); }
+.lock-tag { position: absolute; top: 12px; right: 12px; padding: 2px 8px; border: 1px solid var(--line-2); border-radius: 999px; background: rgba(35, 41, 49, 0.8); color: var(--faint); font-size: 11px; }
+.lock-time { text-align: center; }
+.lock-time .h { display: block; font-size: 76px; font-weight: 300; line-height: 1; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.lock-time .d { display: block; margin-top: 6px; color: var(--muted); font-size: 15px; }
+.lock-wall { width: 150px; margin: 10px auto 0; opacity: 0.55; }
+.lock-wall svg { display: block; width: 100%; height: auto; overflow: visible; }
+.lock-stack { margin: 8px 0 0; padding: 0; list-style: none; }
+.lock-noti { position: relative; display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; padding: 12px 14px 12px 12px; border: 1px solid var(--line-2); border-radius: var(--radius); background: rgba(46, 52, 61, 0.78); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); animation: lock-rise 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.lock-noti.depth-2 { transform: scale(0.92); opacity: 0.5; }
+.lock-noti.depth-1 { margin-top: -30px; transform: scale(0.96); opacity: 0.72; }
+.lock-noti.depth-0 { margin-top: -32px; }
+/* transform 은 겹침 축소에, opacity 는 깊이에 쓰므로 등장은 translate 로만 움직인다(filter 를 쓰면 backdrop-filter 와 겹쳐 글자가 흐려진다). */
+@keyframes lock-rise { from { translate: 0 22px; } to { translate: 0 0; } }
+.lock-art { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 6px; color: rgba(238, 238, 238, 0.92); font-size: 20px; font-weight: 700; }
+.lock-art.tone-1 { background: var(--tone-1); }
+.lock-art.tone-2 { background: var(--tone-2); }
+.lock-art.tone-3 { background: var(--tone-3); }
+.lock-art.tone-4 { background: var(--tone-4); }
+.lock-body { display: grid; min-width: 0; }
+.lock-app { color: var(--accent-2); font-size: 12px; font-weight: 500; letter-spacing: 0.02em; }
+.lock-song { font-size: 15px; font-weight: 700; line-height: 1.3; }
+.lock-from { overflow: hidden; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.lock-when { align-self: start; color: var(--faint); font-size: 12px; }
+/* 맨 앞 알림의 예시 표시: 앱 이름 옆 글자 속에 둔다(모서리에 두면 뒤 카드의 썸네일이나 시각과 겹친다). */
+.noti-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: 999px; color: var(--faint); font-size: 11px; font-weight: 400; letter-spacing: 0; line-height: 16px; vertical-align: 1px; }
+/* 하루의 기록 마지막 줄: 첫 화면에서 본 알림이 그대로 도착한다. 올라오는 움직임은 첫 화면 것만. */
+.day-noti { margin: 8px 0 6px -68px; animation: none; } /* 시각 칸(56px + 12px) 위까지 펼쳐 첫 화면의 알림과 같은 폭으로 */
+
+/* 첫 화면 아래: 알림을 열면 보이는 수신함(타일 벽), 하루의 기록, 마무리 */
+.sec-h { font-size: 22px; }
+.wall { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px; padding: 18px 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(27, 32, 38, 0.5); }
+.wall-tag { top: -11px; right: 12px; }
+.wall-tile { margin: 0; min-width: 0; }
+.wall-tile .tile-title { margin-top: 8px; font-size: 13px; -webkit-line-clamp: 1; }
+.wall-tile .tile-from { margin-top: 1px; font-size: 12px; }
+.day { margin: 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
+.day li { display: grid; grid-template-columns: 56px 1fr; gap: 12px; padding: 14px 4px; border-bottom: 1px solid var(--line); }
+.day time { color: var(--accent); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.day b { display: block; font-weight: 600; }
+.day .how { display: block; margin-top: 2px; color: var(--muted); font-size: 14px; }
+.close { padding: 8px 0 4px; text-align: center; }
+.close .cta { width: 100%; max-width: 360px; margin-top: 14px; }
 
 /* 내 뮤직박스 목록 */
 .box-list { display: grid; gap: 10px; }
@@ -408,8 +447,9 @@ table.data .num { text-align: right; font-variant-numeric: tabular-nums; }
 @media (min-width: 720px) {
   h1 { font-size: 28px; }
   .hero h1 { font-size: 38px; }
-  .steps { grid-template-columns: repeat(3, 1fr); }
-  .step { flex-direction: column; }
+  .wall { grid-template-columns: repeat(6, 1fr); gap: 16px 12px; padding: 20px 16px 16px; }
+  .lock-screen { max-width: 400px; margin: 0 auto; padding: 30px 16px 18px; border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 30px 90px rgba(0, 0, 0, 0.45); }
+  .lock-time .h { font-size: 68px; }
 }
 @media (max-width: 400px) {
   .pair { grid-template-columns: 1fr; }
