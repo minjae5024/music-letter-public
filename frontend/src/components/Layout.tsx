@@ -87,7 +87,10 @@ export default function Layout() {
       <footer className="site-foot">
         <div className={`wrap inner${isAdmin ? ' wrap-wide' : ''}`}>
           <span className="wordmark">
-            musicletter<span className="accent">.</span>
+            {/* 글자와 점을 한 칸에 묶어야 flex 간격이 점 앞에 끼지 않는다. */}
+            <span>
+              musicletter<span className="accent">.</span>
+            </span>
             <small>a little song, a little connection.</small>
           </span>
           <nav aria-label="정책">

@@ -112,7 +112,8 @@ p { margin: 0; }
 
 /* 바닥 */
 .site-foot { position: relative; z-index: 1; margin-top: auto; border-top: 1px solid var(--line); background: rgba(27, 32, 38, 0.6); }
-.site-foot .inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 22px 0 calc(22px + env(safe-area-inset-bottom)); color: var(--muted); font-size: 13px; }
+/* 좌우 여백은 .wrap 의 20px 을 그대로 쓴다(padding 한 줄로 덮어쓰면 휴대폰에서 링크가 화면 끝에 붙는다). */
+.site-foot .inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding-top: 22px; padding-bottom: calc(22px + env(safe-area-inset-bottom)); color: var(--muted); font-size: 13px; }
 .site-foot .wordmark { display: flex; align-items: baseline; gap: 10px; color: var(--text); font-weight: 600; letter-spacing: -0.03em; }
 .site-foot .wordmark small { color: var(--faint); font-size: 12px; font-weight: 400; letter-spacing: 0.02em; }
 .site-foot nav { display: flex; flex-wrap: wrap; gap: 4px 14px; }
@@ -277,8 +278,9 @@ p { margin: 0; }
 .composer .section { padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(46, 52, 61, 0.55); }
 .composer .section-title { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 14px; font-weight: 600; }
 .composer .section-title svg { color: var(--accent); }
-.pick-alt { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 10px; }
-.pick-alt button { display: inline-flex; align-items: center; gap: 5px; padding: 2px 0; border: 0; background: none; color: var(--accent); font-size: 14px; cursor: pointer; }
+.pick-alt { display: flex; flex-wrap: wrap; gap: 0 16px; margin-top: 6px; }
+/* 손가락 대상 32px 이상(DESIGN.md). 글자는 14px 그대로. */
+.pick-alt button { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0; border: 0; background: none; color: var(--accent); font-size: 14px; cursor: pointer; }
 .pick-alt button:hover { text-decoration: underline; }
 .search-row { display: flex; gap: 8px; }
 .search-row .input { flex: 1; min-width: 0; }
