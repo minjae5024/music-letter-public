@@ -50,8 +50,7 @@ export default function LetterModal({ tile, onClose, actions }: Props) {
       {tile && (
         <div className="stack">
           <div>
-            <span className="kicker">A little letter for you</span>
-            <h2 style={{ marginTop: 6 }}>{tile.title}</h2>
+            <h2>{tile.title}</h2>
             {tile.artist && (
               <p className="muted" style={{ marginTop: 2 }}>
                 {tile.artist}

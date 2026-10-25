@@ -59,8 +59,7 @@ export default function SignupConfirm() {
     <div className="wrap">
       <form className="login-card stack-lg" onSubmit={submit}>
         <div>
-          <span className="kicker">Welcome</span>
-          <h1 style={{ marginTop: 6 }}>가입</h1>
+          <h1>가입</h1>
           <p className="muted small" style={{ marginTop: 6 }}>
             {pending.providerLabel} 계정으로 처음 오셨어요. 아래에 동의하면 가입이 끝나요.
           </p>

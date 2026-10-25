@@ -113,8 +113,7 @@ export default function Inbox() {
 
       <section className="stack">
         <div>
-          <span className="kicker">My little music space</span>
-          <h1 style={{ marginTop: 4 }}>{box.title}</h1>
+          <h1>{box.title}</h1>
           {box.description && <p className="muted">{box.description}</p>}
           <div className="row-wrap small muted" style={{ marginTop: 8 }}>
             <span>

@@ -67,7 +67,6 @@ export default function Letter() {
 
       <article className="card stack" style={{ position: 'relative' }}>
         <Stamp />
-        <span className="kicker">A little letter for you</span>
         <div className="row" style={{ gap: 16, alignItems: 'flex-start' }}>
           <div style={{ width: 96, flex: 'none' }}>
             <TileArt tile={tile} />

@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Flag } from 'lucide-react'
 import { api, ApiError } from '../api'
 import type { Reason } from '../types'
 import { useSession } from '../components/Session'
@@ -57,9 +56,6 @@ export default function Report() {
   return (
     <div className="wrap stack-lg">
       <section>
-        <span className="kicker">
-          <Flag size={12} /> Report
-        </span>
         <h1 style={{ marginTop: 6 }}>신고하기</h1>
         <p className="muted" style={{ marginTop: 6 }}>
           공개된 편지를 신고하는 곳이에요. 24시간 안에 확인하고, 알림용 이메일을 인증해 두셨다면 결과를 그 주소로 알려 드려요.

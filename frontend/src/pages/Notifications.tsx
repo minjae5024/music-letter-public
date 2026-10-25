@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Bell } from 'lucide-react'
 import { api, ApiError } from '../api'
 import type { NotificationSettings, Notice } from '../types'
 import { Back, Spinner } from '../components/Ui'
@@ -46,9 +45,6 @@ export default function Notifications() {
     <div className="wrap stack-lg">
       <Back to="/me">내 뮤직박스</Back>
       <div>
-        <span className="kicker">
-          <Bell size={12} /> Notifications
-        </span>
         <h1 style={{ marginTop: 4 }}>알림 설정</h1>
       </div>
       {data.notifyIssue && <div className="notice warn">카카오 알림 연결이 끊겨서 알림 방법을 바꿨어요.</div>}

@@ -40,8 +40,7 @@ export default function BoxNew() {
     <div className="wrap stack-lg">
       <Back to="/me">내 뮤직박스</Back>
       <div>
-        <span className="kicker">New music box</span>
-        <h1 style={{ marginTop: 4 }}>새 뮤직박스</h1>
+        <h1>새 뮤직박스</h1>
       </div>
       {error && (
         <div className="notice err" role="alert">

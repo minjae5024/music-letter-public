@@ -81,7 +81,6 @@ p { margin: 0; }
 .tiny { font-size: 12.5px; }
 .accent { color: var(--accent); }
 .danger-text { color: var(--danger); }
-.kicker { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-size: 12px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
 .kicker-ko { color: var(--accent-2); font-size: 13px; font-weight: 500; letter-spacing: 0.02em; }
 .back { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 14px; }
 .back:hover { color: var(--text); text-decoration: none; }
@@ -348,7 +347,7 @@ p { margin: 0; }
 .lock-wall { width: 150px; margin: 10px auto 0; opacity: 0.55; }
 .lock-wall svg { display: block; width: 100%; height: auto; overflow: visible; }
 .lock-stack { margin: 8px 0 0; padding: 0; list-style: none; }
-.lock-noti { position: relative; display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; padding: 12px 14px 12px 12px; border: 1px solid var(--line-2); border-radius: var(--radius); background: rgba(46, 52, 61, 0.78); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); animation: lock-rise 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.lock-noti { position: relative; display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; padding: 12px 14px 12px 12px; border: 1px solid var(--line-2); border-radius: var(--radius); background: rgba(46, 52, 61, 0.78); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28); animation: lock-rise 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
 .lock-noti.depth-2 { transform: scale(0.92); opacity: 0.5; }
 .lock-noti.depth-1 { margin-top: -30px; transform: scale(0.96); opacity: 0.72; }
 .lock-noti.depth-0 { margin-top: -32px; }
@@ -448,7 +447,7 @@ table.data .num { text-align: right; font-variant-numeric: tabular-nums; }
   h1 { font-size: 28px; }
   .hero h1 { font-size: 38px; }
   .wall { grid-template-columns: repeat(6, 1fr); gap: 16px 12px; padding: 20px 16px 16px; }
-  .lock-screen { max-width: 400px; margin: 0 auto; padding: 30px 16px 18px; border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 30px 90px rgba(0, 0, 0, 0.45); }
+  .lock-screen { max-width: 400px; margin: 0 auto; padding: 30px 16px 18px; border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5); }
   .lock-time .h { font-size: 68px; }
 }
 @media (max-width: 400px) {

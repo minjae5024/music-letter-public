@@ -43,8 +43,7 @@ export default function MyBoxes() {
 
       <section className="row between">
         <div>
-          <span className="kicker">My little music space</span>
-          <h1 style={{ marginTop: 4 }}>내 뮤직박스</h1>
+          <h1>내 뮤직박스</h1>
         </div>
         <Link className={`btn btn-sm btn-primary${full ? ' disabled' : ''}`} to={full ? '#' : '/me/boxes/new'} aria-disabled={full}>
           <Plus size={16} />새 박스
