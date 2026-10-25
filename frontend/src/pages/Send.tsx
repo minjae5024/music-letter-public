@@ -147,7 +147,7 @@ export default function Send() {
         : anon === 'nick' && !nickname.trim()
           ? '별명을 적으면 보낼 수 있어요.'
           : box.sealed
-            ? `봉인된 박스라 ${box.sealUntilText}에 열려요. 보낸 뒤엔 고칠 수 없어요.`
+            ? `${box.sealUntilText}에 열리는 박스예요. 보낸 뒤엔 고칠 수 없어요.`
             : anon === 'anon'
               ? '익명으로 바로 도착해요. 보낸 뒤엔 고칠 수 없어요.'
               : `'${nickname.trim()}' 별명으로 도착해요. 보낸 뒤엔 고칠 수 없어요.`
@@ -340,7 +340,7 @@ export default function Send() {
         <div className="sealed-box">
           <LockKeyhole size={26} />
           <div>
-            <p className="small muted">봉인된 박스</p>
+            <p className="small muted">열리기 전</p>
             <p className="when">{box.sealUntilText}에 열려요</p>
           </div>
         </div>

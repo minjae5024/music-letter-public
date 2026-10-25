@@ -66,7 +66,7 @@ export default function MyBoxes() {
                 {!b.sealed && b.unread > 0 && <span className="new">새 편지 {b.unread}</span>}
                 <p className="sub">
                   {b.sealed ? (
-                    <>봉인 중 · {b.sealUntilText}에 열려요 · 편지 {b.letterCount}통</>
+                    <>{b.sealUntilText}에 열려요 · 편지 {b.letterCount}통</>
                   ) : (
                     <>받은 편지 {b.letterCount}통 · 공개 {b.publishedCount}곡</>
                   )}

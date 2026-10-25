@@ -162,7 +162,7 @@ class LifecycleIntegrationTest extends IntegrationTest {
         assertThat(opened.letters().getContent()).hasSize(2);
         worker.processDue();
         assertThat(MAIL.getReceivedMessages()).singleElement()
-                .satisfies(m -> assertThat(m.getSubject()).isEqualTo("[일주일 뒤] 봉인이 열렸어요"));
+                .satisfies(m -> assertThat(m.getSubject()).isEqualTo("[일주일 뒤] 박스가 열렸어요"));
     }
 
     @Test

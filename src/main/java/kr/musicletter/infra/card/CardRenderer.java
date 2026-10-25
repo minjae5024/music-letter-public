@@ -479,7 +479,7 @@ public class CardRenderer {
     private static String boxStatus(BoxCard c) {
         String invite = "익명으로 보내도 돼";
         if (c.sealed()) {
-            return (c.sealUntilText() == null || c.sealUntilText().isBlank() ? "봉인 중" : c.sealUntilText() + " 개봉")
+            return (c.sealUntilText() == null || c.sealUntilText().isBlank() ? "열리기 전" : c.sealUntilText() + " 개봉")
                     + " · " + invite;
         }
         return c.letterCount() > 0 ? c.letterCount() + "통 도착 · " + invite : invite;
@@ -616,7 +616,7 @@ public class CardRenderer {
         String small;
         boolean noDate = c.sealUntilText() == null || c.sealUntilText().isBlank();
         if (c.sealed()) {
-            big = noDate ? "봉인 중" : c.sealUntilText();
+            big = noDate ? "열리기 전" : c.sealUntilText();
             small = noDate ? c.letterCount() + "통" : "개봉";
         } else if (c.letterCount() > 0) {
             big = c.letterCount() + "통";

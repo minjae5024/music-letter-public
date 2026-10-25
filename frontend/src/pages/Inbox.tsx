@@ -162,7 +162,7 @@ export default function Inbox() {
           <div className="sealed-box">
             <LockKeyhole size={26} />
             <div className="grow">
-              <p className="small muted">봉인 중</p>
+              <p className="small muted">열리기 전</p>
               <p className="when">{box.sealUntilText}에 열려요</p>
               <p className="small muted">
                 {box.remaining} · 도착한 편지 {data.counts.all}통{data.lastArrival && ` · 마지막 도착 ${data.lastArrival}`}
@@ -170,7 +170,7 @@ export default function Inbox() {
             </div>
           </div>
           <details className="card">
-            <summary style={{ fontWeight: 600, cursor: 'pointer' }}>봉인 날짜 바꾸기</summary>
+            <summary style={{ fontWeight: 600, cursor: 'pointer' }}>여는 날 바꾸기</summary>
             <div className="stack" style={{ marginTop: 14 }}>
               <form
                 className="stack"
@@ -192,7 +192,7 @@ export default function Inbox() {
                 className="btn btn-sm btn-primary"
                 disabled={busy}
                 onClick={() => {
-                  if (window.confirm('지금 열까요? 다시 봉인할 수 없어요.')) void act(`/api/me/boxes/${id}/open`, undefined, false)
+                  if (window.confirm('지금 열까요? 열고 나면 다시 닫을 수 없어요.')) void act(`/api/me/boxes/${id}/open`, undefined, false)
                 }}
               >
                 지금 열기

@@ -270,7 +270,7 @@ public class InboxService {
     /** 봉인 중이거나 관리자가 조치한 편지는 다룰 수 없다(내용을 못 보는 상태에서 다루지 않게). */
     private static void requireOpen(MusicBox box, Letter letter, Instant now) {
         if (box.isSealed(now)) {
-            throw Exceptions.badRequest("SEALED", "봉인이 열린 뒤에 볼 수 있어요.");
+            throw Exceptions.badRequest("SEALED", "박스가 열린 뒤에 볼 수 있어요.");
         }
         if (letter.getStatus() == LetterStatus.ADMIN_BLOCKED) {
             throw Exceptions.conflict("운영 정책으로 임시 조치된 편지예요.");
@@ -289,7 +289,7 @@ public class InboxService {
                 .orElseThrow(() -> new Exceptions.NotFoundException("편지를 찾을 수 없어요."));
         MusicBox box = owned(memberId, letter.getBoxId());
         if (box.isSealed(clock.instant())) {
-            throw Exceptions.badRequest("SEALED", "봉인이 열린 뒤에 볼 수 있어요.");
+            throw Exceptions.badRequest("SEALED", "박스가 열린 뒤에 볼 수 있어요.");
         }
         if (requireOpen && letter.getStatus() == LetterStatus.ADMIN_BLOCKED) {
             throw Exceptions.conflict("운영 정책으로 임시 조치된 편지예요.");

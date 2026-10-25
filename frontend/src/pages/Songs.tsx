@@ -101,7 +101,7 @@ export default function Songs() {
         <div className="sealed-box">
           <LockKeyhole size={26} />
           <div>
-            <p className="small muted">봉인된 박스</p>
+            <p className="small muted">열리기 전</p>
             <p className="when">{box.sealUntilText}에 열려요</p>
             {box.remaining && <p className="small muted">{box.remaining}</p>}
           </div>

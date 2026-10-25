@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { LockKeyhole } from 'lucide-react'
+import { CalendarClock } from 'lucide-react'
 import { api, ApiError } from '../api'
 import { Back, Seg } from '../components/Ui'
 
@@ -61,16 +61,16 @@ export default function BoxNew() {
         <div>
           <p className="label">
             <span className="row" style={{ gap: 6 }}>
-              <LockKeyhole size={14} className="accent" />
-              봉인
+              <CalendarClock size={14} className="accent" />
+              여는 날
             </span>
           </p>
           <Seg
-            label="봉인"
+            label="여는 날"
             value={sealMode}
             options={[
               { value: 'none', label: '바로 열기' },
-              { value: 'date', label: '날짜까지 봉인' },
+              { value: 'date', label: '날짜 정해 두기' },
             ]}
             onChange={setSealMode}
           />

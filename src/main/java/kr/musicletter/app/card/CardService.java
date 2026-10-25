@@ -104,7 +104,7 @@ public class CardService {
             MusicBox box = boxes.findById(letter.getBoxId()).filter(b -> b.isPublic() && b.isOwnedBy(memberId))
                     .orElseThrow(() -> new Exceptions.NotFoundException("카드를 찾을 수 없어요."));
             if (box.isSealed(clock.instant())) {
-                throw new Exceptions.NotFoundException("봉인이 열린 뒤에 만들 수 있어요.");
+                throw new Exceptions.NotFoundException("박스가 열린 뒤에 만들 수 있어요.");
             }
             return letterSpec(letter, box, format);
         });

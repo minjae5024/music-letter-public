@@ -44,7 +44,7 @@ export default function BoxDetail() {
     ['소개', box.description ?? '-'],
     ['주인 회원 번호', box.memberId ?? '-'],
     ['편지', `${box.letterCount}통 · 공개 ${box.publishedCount}곡`],
-    ['봉인', box.sealUntil ?? '-'],
+    ['여는 날', box.sealUntil ?? '-'],
     ['만든 시각', box.createdAt],
   ]
 

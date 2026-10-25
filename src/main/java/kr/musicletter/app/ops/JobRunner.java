@@ -27,7 +27,7 @@ public class JobRunner {
     private static final Logger log = LoggerFactory.getLogger(JobRunner.class);
 
     public enum Job {
-        SEAL_OPEN("봉인 개봉", Duration.ofMinutes(5)),
+        SEAL_OPEN("박스 열기", Duration.ofMinutes(5)),
         OUTBOX("알림 발송", Duration.ofMinutes(10)),
         DIGEST("저녁 요약", Duration.ofMinutes(10)),
         SNAPSHOT_REFRESH("영상 정보 갱신(30일 규칙)", Duration.ofMinutes(30)),

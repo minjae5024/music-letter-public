@@ -18,7 +18,7 @@ export default function Jobs() {
     <div className="wrap wrap-wide stack-lg">
       <h1>배치 잡</h1>
       <AdminNav />
-      <p className="small muted">스케줄: 봉인 개봉 1분 · 알림 10초 · 쿼터 기록 10분 · 일일 집계 00:10 · 영상 정보 갱신 04:30 · 카카오 토큰 05:00 · 보관 기간 정리 05:30 · 디스코드 요약 09:00 · 임시조치 알림 09:05 · 저녁 요약 21:00 (KST)</p>
+      <p className="small muted">스케줄: 박스 열기 1분 · 알림 10초 · 쿼터 기록 10분 · 일일 집계 00:10 · 영상 정보 갱신 04:30 · 카카오 토큰 05:00 · 보관 기간 정리 05:30 · 디스코드 요약 09:00 · 임시조치 알림 09:05 · 저녁 요약 21:00 (KST)</p>
       <div className="table-wrap">
         <table className="data">
           <thead>

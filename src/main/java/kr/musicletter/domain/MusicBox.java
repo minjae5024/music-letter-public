@@ -137,7 +137,7 @@ public class MusicBox {
 
     public void changeSeal(Instant newSealUntil, Instant now) {
         if (!isSealed(now)) {
-            throw new InvalidTransitionException("봉인 중인 박스만 봉인 날짜를 바꿀 수 있어요.");
+            throw new InvalidTransitionException("열리기 전인 박스만 여는 날을 바꿀 수 있어요.");
         }
         BoxSealPolicy.validate(newSealUntil, now, createdAt);
         this.sealUntil = newSealUntil;

@@ -40,7 +40,7 @@ public class MessageComposer {
         String box = str(p, "boxTitle");
         String link = props.absoluteUrl("/me/boxes/" + p.get("boxId"));
         if (Boolean.TRUE.equals(p.get("sealed"))) {
-            String text = "[" + box + "] " + p.get("seq") + "통째 편지가 도착했어요.\n봉인은 " + str(p, "sealUntil")
+            String text = "[" + box + "] " + p.get("seq") + "통째 편지가 도착했어요.\n박스는 " + str(p, "sealUntil")
                     + "에 열려요." + capNote(p);
             return new Composed("[" + box + "] " + p.get("seq") + "통째 편지가 도착했어요", withFooter(text, link), link,
                     "뮤직박스 보기");
@@ -58,7 +58,7 @@ public class MessageComposer {
         String link = props.absoluteUrl("/me/boxes/" + p.get("boxId"));
         boolean sealed = Boolean.TRUE.equals(p.get("sealed"));
         String head = "[" + box + "] 편지 " + p.get("count") + "통이 더 도착했어요";
-        String text = head + "." + (sealed ? "\n봉인은 " + str(p, "sealUntil") + "에 열려요." : "") + capNote(p);
+        String text = head + "." + (sealed ? "\n박스는 " + str(p, "sealUntil") + "에 열려요." : "") + capNote(p);
         return new Composed(head, withFooter(text, link), link, sealed ? "뮤직박스 보기" : "편지 보기");
     }
 
@@ -70,8 +70,8 @@ public class MessageComposer {
     private Composed sealOpened(Map<String, Object> p) {
         String box = str(p, "boxTitle");
         String link = props.absoluteUrl("/me/boxes/" + p.get("boxId"));
-        String text = "[" + box + "] 봉인이 열렸어요. 편지 " + p.get("letterCount") + "통을 확인해 보세요.";
-        return new Composed("[" + box + "] 봉인이 열렸어요", withFooter(text, link), link, "편지 열기");
+        String text = "[" + box + "] 박스가 열렸어요. 편지 " + p.get("letterCount") + "통을 확인해 보세요.";
+        return new Composed("[" + box + "] 박스가 열렸어요", withFooter(text, link), link, "편지 열기");
     }
 
     @SuppressWarnings("unchecked")

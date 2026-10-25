@@ -92,7 +92,7 @@ public class MeApiController {
         if ("date".equals(body.sealMode())) {
             sealUntil = Times.parseInput(body.sealUntil());
             if (sealUntil == null) {
-                throw Exceptions.badRequest("INVALID_SEAL", "봉인을 풀 날짜와 시각을 골라 주세요.");
+                throw Exceptions.badRequest("INVALID_SEAL", "여는 날짜와 시각을 골라 주세요.");
             }
         }
         String senderHash = senders.resolve(request).map(SenderIdentityService.Sender::tokenHash).orElse(null);
@@ -154,13 +154,13 @@ public class MeApiController {
             throw Exceptions.badRequest("INVALID_SEAL", "날짜와 시각을 골라 주세요.");
         }
         boxes.changeSeal(me.memberId(), id, t);
-        return new Dtos.Notice("봉인 날짜를 바꿨어요.");
+        return new Dtos.Notice("여는 날을 바꿨어요.");
     }
 
     @PostMapping("/boxes/{id}/open")
     public Dtos.Notice open(@AuthenticationPrincipal MemberPrincipal me, @PathVariable Long id) {
         boxes.openEarly(me.memberId(), id);
-        return new Dtos.Notice("봉인을 열었어요.");
+        return new Dtos.Notice("박스를 열었어요.");
     }
 
     /** 편지 받기 잠시 멈춤·다시 받기(봉인 중에도 된다). */

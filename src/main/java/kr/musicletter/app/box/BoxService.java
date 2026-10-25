@@ -157,7 +157,7 @@ public class BoxService {
         MusicBox box = lockOwned(memberId, boxId);
         Instant now = clock.instant();
         if (!box.isSealed(now)) {
-            throw Exceptions.badRequest("NOT_SEALED", "봉인된 박스가 아니에요.");
+            throw Exceptions.badRequest("NOT_SEALED", "여는 날이 정해진 박스가 아니에요.");
         }
         Long batchId = box.getNotifyBatchId();
         if (boxes.markOpened(boxId, now) == 1) {

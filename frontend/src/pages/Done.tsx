@@ -70,7 +70,7 @@ export default function Done() {
             </figcaption>
           </figure>
           <p className="help center" style={{ marginTop: 0 }}>
-            {sent.sealed ? '봉인이 열리면 받은 사람에게 이렇게 보여요.' : '받은 사람에게는 이렇게 보여요.'}
+            {sent.sealed ? '열리는 날 받은 사람에게 이렇게 보여요.' : '받은 사람에게는 이렇게 보여요.'}
           </p>
         </section>
       )}

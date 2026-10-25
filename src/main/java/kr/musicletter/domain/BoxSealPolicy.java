@@ -14,13 +14,13 @@ public final class BoxSealPolicy {
 
     public static void validate(Instant sealUntil, Instant now, Instant createdAt) {
         if (sealUntil == null) {
-            throw new InvalidTransitionException("봉인 날짜를 정해 주세요.");
+            throw new InvalidTransitionException("여는 날을 정해 주세요.");
         }
         if (sealUntil.isBefore(now.plus(MIN_AHEAD))) {
-            throw new InvalidTransitionException("봉인은 지금부터 1시간 뒤 이후로만 정할 수 있어요.");
+            throw new InvalidTransitionException("여는 날은 지금부터 1시간 뒤 이후로만 정할 수 있어요.");
         }
         if (sealUntil.isAfter(createdAt.plus(MAX_FROM_CREATION))) {
-            throw new InvalidTransitionException("봉인은 박스를 만든 날부터 1년 안으로만 정할 수 있어요.");
+            throw new InvalidTransitionException("여는 날은 박스를 만든 날부터 1년 안으로만 정할 수 있어요.");
         }
     }
 }

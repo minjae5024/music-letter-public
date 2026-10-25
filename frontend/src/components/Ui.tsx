@@ -68,7 +68,7 @@ export function Profile({ title, description, compact, kicker, stats, sealed, ac
               {stats?.length ? <span className="sep" /> : null}
               <span className="sealed-tag">
                 <LockKeyhole size={12} />
-                봉인 중
+                열리기 전
               </span>
             </>
           )}
