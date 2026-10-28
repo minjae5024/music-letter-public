@@ -124,7 +124,7 @@ env 는 컨테이너를 만들 때만 읽는다. `docker restart`나 `docker com
 8. **디스코드 웹훅**(`ML_DISCORD_WEBHOOK_URL`, 필수): 운영 경보를 받는다(위 '기능'의 운영 경보). 비었거나 `https://`로 시작하지 않으면 운영 기동이 멈춘다. 서버가 통째로 꺼지면 앱이 보내는 알림도 오지 않는다(외부 업타임 점검은 정하지 않았다). **GA4 측정 ID**·**후원 링크**는 선택이다.
 9. **비밀 키 3개**: 서버에서 `openssl rand -base64 48`로 만든다(`ML_CRYPTO_KEY`, `ML_HASH_PEPPER`, `ML_SENDER_COOKIE_KEY`). 페퍼를 바꾸면 차단·제한 기록이 끊기므로 유출 때만 바꾼다.
 10. **관리자 지정**: 운영에서 한 번 로그인한 뒤 `제공자:식별번호`(예: `kakao:1234567890`)를 `ML_ADMIN_PROVIDER_IDS`에 넣고 같은 판을 다시 배포한다("설정"). 값은 서버에서 `sudo /opt/musicletter/ml-sql.sh -e "SELECT CONCAT(LOWER(provider), ':', provider_user_id) AS admin_id, created_at FROM member ORDER BY id DESC LIMIT 5"`로 찾는다. 관리자 권한은 로그인할 때 붙으므로 배포 뒤 아래 "관리 화면 접속"으로 다시 로그인한다.
-11. **로그인 버튼 모양**: 지금은 브랜드 색 바탕에 글자만 있는 버튼이다. 공개 전에 카카오·네이버·Google의 로그인 버튼 디자인 가이드(로고 포함)에 맞춘다.
+11. **로그인 버튼 모양**: 카카오(컨테이너 #FEE500, 말풍선 심볼, 레이블 #000 85%, 모서리 12px, 문구 "카카오 로그인")·네이버(#03C75A, 흰 N 심볼, "네이버 로그인")·Google(어두운 테마 #131314·테두리 #8E918F, 표준색 G, "Google 계정으로 로그인")의 가이드에 맞춰 두었다(`Login.tsx`·`styles.css`의 `.sso`). 색·심볼·문구는 가이드가 정한 것이라 바꾸지 않고, 세 버튼은 같은 크기로 둔다. 네이버 검수가 버튼도 본다.
 12. **관리자 로그인 콜백**: 관리자로 쓸 계정의 제공자 콘솔에 `http://localhost:8083/login/oauth2/code/<kakao|google|naver>`를 3~5번의 공개 도메인 콜백과 함께 추가로 등록한다. 관리 화면은 SSH 터널의 localhost에서만 로그인되고, 이 주소가 등록돼 있지 않으면 제공자가 로그인을 거절한다.
 13. **Turnstile(봇 확인)**: Cloudflare 대시보드 → Turnstile에서 위젯을 만든다(호스트 이름은 서비스 도메인, 모드 Managed). 사이트 키·비밀 키를 `ML_TURNSTILE_SITE_KEY`·`ML_TURNSTILE_SECRET_KEY`에 넣는다. 비워 두면 봇 확인 없이 돌고 기동 로그에 경고만 남는다. 켜기 전에 카카오톡(안드로이드·iOS)·인스타그램 앱 안 브라우저에서 처음 보내기를 해 위젯이 뜨고 → 저절로 다시 보내지고 → 완료 화면이 나오는지, 같은 브라우저의 두 번째 보내기는 묻지 않는지, 실패하면 '브라우저로 열기' 안내가 나오는지 본다. 문제가 있으면 키를 비우고 같은 판을 다시 배포한다("설정"). 로컬 시험은 Cloudflare 공개 시험 키(`application-local.yml` 주석)로 한다.
 
