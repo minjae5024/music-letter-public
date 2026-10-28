@@ -112,6 +112,8 @@ class DeployFilesTest {
         // 공통 env 예시는 포트를 두지 않고(슬롯 파일이 정한다), 슬롯 env 는 *.env 무시 규칙에서 빠져 올라간다.
         assertThat(read("deploy/musicletter.env.example")).doesNotContainPattern("(?m)^ML_PORT=")
                 .doesNotContainPattern("(?m)^ML_MANAGEMENT_PORT=");
+        // 메일 모드(smtp·log·disabled)는 예시에 주석으로 둔다(기본 smtp).
+        assertThat(read("deploy/musicletter.env.example")).containsPattern("(?m)^#ML_MAIL_MODE=smtp$");
         assertThat(read(".gitignore")).containsPattern("(?m)^!deploy/slots/\\*\\.env$");
     }
 

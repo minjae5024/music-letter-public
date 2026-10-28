@@ -182,7 +182,9 @@ public class KakaoTokenService {
             int fails = t.recordFailure(now);
             if (fails >= MAX_FAILURES) {
                 tokens.delete(t);
-                members.findById(memberId).ifPresent(m -> m.downgradeNotifyChannel(Member.ISSUE_KAKAO_DISCONNECTED, now));
+                // 메일이 꺼져 있으면(ML_MAIL_MODE=disabled) 이메일로 내리지 않고 받지 않음으로 둔다.
+                members.findById(memberId).ifPresent(m -> m.downgradeNotifyChannel(Member.ISSUE_KAKAO_DISCONNECTED, now,
+                        !props.mail().disabled()));
                 return true;
             }
             tokens.save(t);

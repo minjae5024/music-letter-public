@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import kr.musicletter.domain.NotificationOutbox;
+import kr.musicletter.domain.OutboxEnums.OutboxChannel;
 import kr.musicletter.domain.OutboxEnums.OutboxStatus;
 import kr.musicletter.domain.OutboxEnums.OutboxType;
 import org.springframework.data.domain.Pageable;
@@ -88,6 +89,16 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
     @Query(value = "UPDATE notification_outbox SET recipient = NULL, payload = JSON_OBJECT() WHERE member_id = :memberId",
             nativeQuery = true)
     int scrubForMember(@Param("memberId") Long memberId);
+
+    /**
+     * 메일을 끈 동안(ML_MAIL_MODE=disabled) 요약을 기다리던 메일을 취소한다. 요약은 날짜 창 없이 남은 것을 모두 묶으므로,
+     * 그대로 두면 메일을 다시 켠 날 지난 날의 편지가 "오늘 도착한 편지"로 나간다.
+     */
+    @Modifying
+    @Query("update NotificationOutbox o set o.status = :cancelled, o.lastError = 'mail disabled' "
+            + "where o.channel = :channel and o.status = :skipped")
+    int cancelSkippedDigest(@Param("channel") OutboxChannel channel, @Param("skipped") OutboxStatus skipped,
+                            @Param("cancelled") OutboxStatus cancelled);
 
     /** 알림용 이메일을 지운 회원의 대기 중인 메일(인증 메일 등)을 취소하고 받는 주소도 비운다. */
     @Modifying

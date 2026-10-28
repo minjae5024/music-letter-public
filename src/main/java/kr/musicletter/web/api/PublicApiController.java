@@ -45,6 +45,8 @@ public class PublicApiController {
 
     static final String NOTIFY_DONE = "주인이 편지를 열면 한 번만 알려 드리고, 메일 주소는 바로 지워요.";
     static final String REPORT_DONE = "24시간 안에 확인할게요. 알림용 이메일을 인증해 두셨다면 처리 결과를 그 주소로 알려 드려요.";
+    /** 메일이 꺼져 있을 때(ML_MAIL_MODE=disabled): 결과 메일을 약속하지 않는다. */
+    static final String REPORT_DONE_NO_MAIL = "24시간 안에 확인할게요.";
     static final String REPORT_HELD = "24시간 안에 확인할게요. 확인이 끝날 때까지 이 편지는 공개 목록에서 내려 두었어요.";
 
     private final PublicBoxService publicBoxes;
@@ -111,10 +113,11 @@ public class PublicApiController {
         Letter saved = letters.findByPublicId(outcome.letterPublicId()).orElseThrow();
         MusicBox box = publicBoxes.activeBox(slug);
         boolean sealed = box.isSealed(clock.instant());
+        // 메일이 꺼져 있으면(ML_MAIL_MODE=disabled) 발신자 알림 신청 토큰을 주지 않는다(완료 화면이 신청 칸을 숨긴다).
+        String notifyToken = props.mail().disabled() ? null : senderNotify.issueToken(outcome.letterPublicId());
         return new Dtos.Sent(slug, outcome.letterPublicId(), outcome.seq(), outcome.sealed(),
                 outcome.sealUntil() == null ? null : Times.full(outcome.sealUntil()), outcome.boxTitle(),
-                senderNotify.issueToken(outcome.letterPublicId()), !sealed && box.getPublishedCount() > 0,
-                views.tile(saved, false, slug));
+                notifyToken, !sealed && box.getPublishedCount() > 0, views.tile(saved, false, slug));
     }
 
     @PostMapping("/api/boxes/{slug}/letters/{publicId}/notify")
@@ -156,7 +159,10 @@ public class PublicApiController {
     public Dtos.Notice report(@RequestBody Dtos.ReportRequest body, @AuthenticationPrincipal MemberPrincipal me) {
         ReportService.PublicReport result = reports.reportByPublic(me.memberId(), body.letterRef(),
                 parseReason(body.reason()), body.detail());
-        return new Dtos.Notice(result.held() ? REPORT_HELD : REPORT_DONE);
+        if (result.held()) {
+            return new Dtos.Notice(REPORT_HELD);
+        }
+        return new Dtos.Notice(props.mail().disabled() ? REPORT_DONE_NO_MAIL : REPORT_DONE);
     }
 
     @PostMapping("/api/n/unsubscribe/{token}")

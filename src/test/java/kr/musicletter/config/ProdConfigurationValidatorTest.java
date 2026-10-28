@@ -97,6 +97,50 @@ class ProdConfigurationValidatorTest {
         assertThat(withKakaoMode(p, "auto").kakaoMode()).isEqualTo("http");
     }
 
+    /** 같은 설정에서 ML_MAIL_MODE 와 보내는 주소만 바꾼다. */
+    private static MusicLetterProperties withMailMode(MusicLetterProperties p, String mode, String from) {
+        return new MusicLetterProperties(p.baseUrl(), p.contactEmail(), p.operatorName(), p.donationUrl(), p.devLogin(),
+                p.youtube(), new MusicLetterProperties.Mail(mode, from, p.mail().dailyLimit()), p.kakao(), p.oauth(),
+                p.security(), p.admin(), p.discord(), p.analytics(), p.storage(), p.rateLimit(), p.jobs(), p.turnstile());
+    }
+
+    @Test
+    void ML_MAIL_MODE_disabled면_보내는_주소가_없어도_기동하고_메일이_꺼진_것을_경고한다() {
+        MusicLetterProperties ok = props("https://ml.example.com", false, "yt-key", STRONG, kakaoOnly(),
+                "ml@example.com", "report@example.com", true, List.of("kakao:123"), "https://discord.example/hook");
+
+        for (String from : new String[] {"", null, "Music Letter <발송계정@gmail.com>"}) {
+            MusicLetterProperties off = withMailMode(ok, "disabled", from);
+            assertThat(ProdConfigurationValidator.problems(off)).isEmpty();
+            assertThat(ProdConfigurationValidator.warnings(off))
+                    .anySatisfy(w -> assertThat(w).contains("ML_MAIL_MODE=disabled"));
+        }
+        // log 도 보내는 주소를 보지 않고, 메일이 나가지 않는다고 경고한다.
+        MusicLetterProperties log = withMailMode(ok, "log", "");
+        assertThat(ProdConfigurationValidator.problems(log)).isEmpty();
+        assertThat(ProdConfigurationValidator.warnings(log)).anySatisfy(w -> assertThat(w).contains("ML_MAIL_MODE=log"));
+        // smtp 는 그대로 보내는 주소를 요구하고 메일 경고는 없다.
+        assertThat(ProdConfigurationValidator.problems(withMailMode(ok, "smtp", ""))).singleElement().asString()
+                .contains("ML_MAIL_USER");
+        assertThat(ProdConfigurationValidator.warnings(ok)).noneSatisfy(w -> assertThat(w).contains("ML_MAIL_MODE"));
+    }
+
+    @Test
+    void ML_MAIL_MODE_값을_잘못_적으면_실제_발송으로_넘어가지_않고_기동을_멈춘다() {
+        MusicLetterProperties ok = props("https://ml.example.com", false, "yt-key", STRONG, kakaoOnly(),
+                "ml@example.com", "report@example.com", true, List.of("kakao:123"), "https://discord.example/hook");
+
+        MusicLetterProperties typo = withMailMode(ok, "smpt", "ml@example.com");
+        assertThat(typo.mail().smtp()).isFalse();
+        assertThat(typo.mail().disabled()).isFalse();
+        assertThat(ProdConfigurationValidator.problems(typo)).singleElement().asString().contains("ML_MAIL_MODE", "smpt");
+        // 공백·대문자는 맞춰 읽고, 비어 있으면 기본값(smtp)이다.
+        assertThat(withMailMode(ok, " Disabled ", "").mail().disabled()).isTrue();
+        assertThat(withMailMode(ok, "LOG", "").mail().logOnly()).isTrue();
+        assertThat(withMailMode(ok, " ", "ml@example.com").mail().mailMode()).isEqualTo("smtp");
+        assertThat(withMailMode(ok, null, "ml@example.com").mail().smtp()).isTrue();
+    }
+
     @Test
     void 카카오_로그인을_켜고_어드민_키가_없으면_기동은_하되_경고한다() {
         MusicLetterProperties p = props("https://ml.example.com", false, "yt-key", STRONG, kakaoOnly(),

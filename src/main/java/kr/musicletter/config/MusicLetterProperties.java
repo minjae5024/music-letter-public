@@ -49,10 +49,27 @@ public record MusicLetterProperties(
         }
     }
 
+    /**
+     * 메일 모드(ML_MAIL_MODE): smtp(실제 발송, 기본), log(제목만 로그, 화면은 그대로),
+     * disabled(발송 없음, 화면의 이메일 기능을 숨기고 API 는 거부). 모르는 값은 셋 다 아니고 ProdConfigurationValidator 가 알린다.
+     */
     public record Mail(@DefaultValue("smtp") String mode, String from, @DefaultValue("450") int dailyLimit) {
 
+        /** 공백을 떼고 소문자로 맞춘 모드. 비어 있으면 smtp. */
+        public String mailMode() {
+            return StringUtils.hasText(mode) ? mode.strip().toLowerCase(java.util.Locale.ROOT) : "smtp";
+        }
+
+        public boolean smtp() {
+            return mailMode().equals("smtp");
+        }
+
         public boolean logOnly() {
-            return "log".equalsIgnoreCase(mode);
+            return mailMode().equals("log");
+        }
+
+        public boolean disabled() {
+            return mailMode().equals("disabled");
         }
     }
 

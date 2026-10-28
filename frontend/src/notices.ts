@@ -10,6 +10,7 @@ const NOTICES = new Map<string, string>([
 const ERRORS = new Map<string, string>([
   ['INVALID_TOKEN', '인증 링크가 올바르지 않아요. 인증을 요청한 계정으로 로그인했는지 확인해 주세요.'],
   ['EXPIRED_TOKEN', '인증 링크가 만료됐어요. 다시 요청해 주세요.'],
+  ['MAIL_DISABLED', '지금은 이메일 알림을 쓸 수 없어요.'],
   ['KAKAO_DISABLED', '지금은 카카오 알림을 쓸 수 없어요.'],
   ['KAKAO_CANCELLED', '카카오 연결을 취소했어요.'],
   ['KAKAO_EXPIRED', '연결 요청이 만료됐어요. 다시 시도해 주세요.'],

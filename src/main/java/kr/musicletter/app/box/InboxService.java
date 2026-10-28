@@ -10,6 +10,7 @@ import kr.musicletter.app.common.Exceptions;
 import kr.musicletter.app.common.Times;
 import kr.musicletter.app.notify.NotificationService;
 import kr.musicletter.app.ops.EventRecorder;
+import kr.musicletter.config.MusicLetterProperties;
 import kr.musicletter.domain.BoxStatus;
 import kr.musicletter.domain.EventType;
 import kr.musicletter.domain.InvalidTransitionException;
@@ -46,10 +47,12 @@ public class InboxService {
     private final LetterLocks locks;
     private final CardEvictor cards;
     private final Clock clock;
+    private final MusicLetterProperties props;
 
     public InboxService(MusicBoxRepository boxes, LetterRepository letters, SenderBlockRepository blocks,
                         LetterNotifySubscriptionRepository subscriptions, NotificationService notifications,
-                        EventRecorder events, LetterLocks locks, CardEvictor cards, Clock clock) {
+                        EventRecorder events, LetterLocks locks, CardEvictor cards, Clock clock,
+                        MusicLetterProperties props) {
         this.boxes = boxes;
         this.letters = letters;
         this.blocks = blocks;
@@ -59,6 +62,7 @@ public class InboxService {
         this.locks = locks;
         this.cards = cards;
         this.clock = clock;
+        this.props = props;
     }
 
     public enum Tab {
@@ -115,7 +119,10 @@ public class InboxService {
         return new InboxView(box, false, tab, pageOfLetters, List.of(), all, published, hidden, unread);
     }
 
-    /** 처음 열 때 read_at 을 찍고(조건부 UPDATE 라 한 번만), 발신자가 알림을 신청했으면 한 번 보낸다. */
+    /**
+     * 처음 열 때 read_at 을 찍고(조건부 UPDATE 라 한 번만), 발신자가 알림을 신청했으면 한 번 보낸다.
+     * 메일이 꺼져 있으면(ML_MAIL_MODE=disabled) 보낼 수 없는 이메일을 보관하지 않고 신청 행을 바로 지운다.
+     */
     @Transactional
     public void markRead(Long memberId, Long letterId) {
         Letter letter = ownedLetter(memberId, letterId, false);
@@ -123,6 +130,10 @@ public class InboxService {
         if (letters.markRead(letter.getId(), now) == 1) {
             events.record(EventType.LETTER_READ, letter.getBoxId(), memberId, null);
             subscriptions.findByLetterId(letter.getId()).ifPresent(sub -> {
+                if (props.mail().disabled()) {
+                    subscriptions.delete(sub);
+                    return;
+                }
                 if (sub.getNotifiedAt() == null) {
                     sub.markNotified(now);
                     MusicBox box = boxes.findById(letter.getBoxId()).orElseThrow();

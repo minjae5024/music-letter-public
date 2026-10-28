@@ -8,6 +8,8 @@ function useSite() {
     termsVersion: session?.site.termsVersion ?? '',
     privacyVersion: session?.site.privacyVersion ?? '',
     r: session?.retention ?? { senderLogDays: 90, deletedLetterDays: 90, reportDays: 365, eventDays: 365 },
+    /** 메일이 꺼져 있는지(ML_MAIL_MODE=disabled). 신고 안내의 결과 메일 항목만 숨기고, 동의 문서(약관·처리방침)는 바꾸지 않는다. */
+    mailOff: session?.site.mailMode === 'disabled',
   }
 }
 
@@ -234,7 +236,7 @@ export function Privacy() {
 }
 
 export function ReportGuide() {
-  const { contact } = useSite()
+  const { contact, mailOff } = useSite()
   return (
     <div className="wrap">
       <article className="prose">
@@ -255,7 +257,7 @@ export function ReportGuide() {
           <li>24시간 안에 1차 조치를 해요: 숨김, 30일 임시조치, 삭제, 또는 조치 없음.</li>
           <li>임시조치한 편지는 30일 안에 복원하거나 삭제해요.</li>
           <li>개인정보 노출·성적인 내용 신고나 여러 회원이 신고한 공개 편지는 운영자가 확인할 때까지 공개 목록에서 바로 내려요. 받은 사람은 확인이 끝날 때까지 다시 공개할 수 없어요.</li>
-          <li>공개된 편지를 신고한 회원께는, 알림용 이메일을 인증해 두셨다면 그 주소로 처리 결과를 알려 드려요.</li>
+          {!mailOff && <li>공개된 편지를 신고한 회원께는, 알림용 이메일을 인증해 두셨다면 그 주소로 처리 결과를 알려 드려요.</li>}
           <li>공개된 편지 신고는 회원마다 하루 10건까지 할 수 있어요.</li>
         </ol>
 

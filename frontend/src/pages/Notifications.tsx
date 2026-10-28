@@ -62,12 +62,14 @@ export default function Notifications() {
           <input type="radio" name="channel" checked={channel === 'NONE'} onChange={() => setChannel('NONE')} />
           <span>받지 않음</span>
         </label>
-        <label className="check">
-          <input type="radio" name="channel" checked={channel === 'EMAIL'} disabled={!data.emailVerified} onChange={() => setChannel('EMAIL')} />
-          <span>
-            이메일<span className="sub">{data.emailVerified ? data.email : '아래에서 이메일 인증을 먼저 해 주세요.'}</span>
-          </span>
-        </label>
+        {data.emailAvailable && (
+          <label className="check">
+            <input type="radio" name="channel" checked={channel === 'EMAIL'} disabled={!data.emailVerified} onChange={() => setChannel('EMAIL')} />
+            <span>
+              이메일<span className="sub">{data.emailVerified ? data.email : '아래에서 이메일 인증을 먼저 해 주세요.'}</span>
+            </span>
+          </label>
+        )}
         {data.kakaoAvailable && (
           <label className="check">
             <input type="radio" name="channel" checked={channel === 'KAKAO'} disabled={!data.kakaoLinked} onChange={() => setChannel('KAKAO')} />
@@ -76,6 +78,7 @@ export default function Notifications() {
             </span>
           </label>
         )}
+        {!data.emailAvailable && !data.kakaoAvailable && <p className="small muted">지금은 알림을 보낼 수 없어요.</p>}
         <div>
           <button className="btn btn-primary" type="submit" disabled={busy}>
             저장
@@ -83,39 +86,45 @@ export default function Notifications() {
         </div>
       </form>
 
-      <section className="card stack">
-        <h2>알림 받을 이메일</h2>
-        {data.email && (
-          <div className="row-wrap">
-            <p className="small muted">
-              {data.emailVerified ? '인증된 주소' : '인증 전 주소'}: <span style={{ color: 'var(--text)' }}>{data.email}</span>
-            </p>
-            <button
-              type="button"
-              className="btn btn-xs btn-ghost"
-              disabled={busy}
-              onClick={() => {
-                if (window.confirm('알림 받을 이메일을 지울까요? 이메일 알림도 꺼져요.')) void post('/api/me/settings/email/remove')
+      {/* 메일이 꺼져 있으면(ML_MAIL_MODE=disabled) 인증 폼은 숨기고, 저장된 주소는 지울 수 있게 남긴다(처리방침의 '지울 수 있다' 약속). */}
+      {(data.emailAvailable || data.email) && (
+        <section className="card stack">
+          <h2>알림 받을 이메일</h2>
+          {!data.emailAvailable && data.email && <div className="notice warn">지금은 이메일 알림을 보낼 수 없어요. 등록한 이메일로는 알림이 가지 않아요.</div>}
+          {data.email && (
+            <div className="row-wrap">
+              <p className="small muted">
+                {data.emailVerified ? '인증된 주소' : '인증 전 주소'}: <span style={{ color: 'var(--text)' }}>{data.email}</span>
+              </p>
+              <button
+                type="button"
+                className="btn btn-xs btn-ghost"
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm('알림 받을 이메일을 지울까요? 이메일 알림도 꺼져요.')) void post('/api/me/settings/email/remove')
+                }}
+              >
+                이메일 지우기
+              </button>
+            </div>
+          )}
+          {data.emailAvailable && (
+            <form
+              className="search-row"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void post('/api/me/settings/email', { email })
               }}
             >
-              이메일 지우기
-            </button>
-          </div>
-        )}
-        <form
-          className="search-row"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void post('/api/me/settings/email', { email })
-          }}
-        >
-          <input className="input" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="me@example.com" />
-          <button className="btn" type="submit" disabled={busy}>
-            인증 메일 받기
-          </button>
-        </form>
-        <p className="tiny muted">이메일 주소는 알림을 보내는 데만 쓰고, 지우거나 탈퇴하면 함께 지워요. 등록하지 않아도 서비스를 쓸 수 있어요.</p>
-      </section>
+              <input className="input" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="me@example.com" />
+              <button className="btn" type="submit" disabled={busy}>
+                인증 메일 받기
+              </button>
+            </form>
+          )}
+          <p className="tiny muted">이메일 주소는 알림을 보내는 데만 쓰고, 지우거나 탈퇴하면 함께 지워요. 등록하지 않아도 서비스를 쓸 수 있어요.</p>
+        </section>
+      )}
 
       {data.kakaoAvailable && (
         <section className="card stack">

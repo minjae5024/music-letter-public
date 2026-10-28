@@ -128,6 +128,26 @@ class NotificationResilienceIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void 카카오_연결이_끊기면_인증된_이메일이_있는_회원은_이메일_알림으로_내린다() {
+        Member owner = fixtures.memberWithEmail("revoked-email", "revoked@example.com");
+        settings.completeKakaoLink(owner.getId(), "fake-code");
+        fixtures.send(fixtures.box(owner, "카톡 박스"), "a", "dQw4w9WgXcQ", "안녕");
+        kakao.rejectNextSends(100);
+        kakao.rejectRefresh(true);
+
+        worker.processDue();
+        clock.advance(Duration.ofMinutes(1).plusSeconds(1));
+        worker.processDue();
+        clock.advance(Duration.ofMinutes(5).plusSeconds(1));
+        worker.processDue();
+
+        assertThat(count("SELECT COUNT(*) FROM kakao_token")).isZero();
+        Member after = members.findById(owner.getId()).orElseThrow();
+        assertThat(after.getNotifyChannel()).isEqualTo(NotifyChannel.EMAIL);
+        assertThat(after.getNotifyIssue()).isEqualTo(Member.ISSUE_KAKAO_DISCONNECTED);
+    }
+
+    @Test
     void 리프레시_토큰은_만료_30일_전부터_매일_잡이_갱신한다() {
         kakaoMember("refresh-job");
 

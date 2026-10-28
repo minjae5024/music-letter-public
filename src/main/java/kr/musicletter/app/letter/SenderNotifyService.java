@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 import kr.musicletter.app.common.Exceptions;
 import kr.musicletter.app.ops.EventRecorder;
+import kr.musicletter.config.MusicLetterProperties;
 import kr.musicletter.domain.EventType;
 import kr.musicletter.domain.IdGenerator;
 import kr.musicletter.domain.Letter;
@@ -34,15 +35,18 @@ public class SenderNotifyService {
     private final IdGenerator ids;
     private final EventRecorder events;
     private final Clock clock;
+    private final MusicLetterProperties props;
 
     public SenderNotifyService(LetterRepository letters, LetterNotifySubscriptionRepository subscriptions,
-                               SignedValueCodec codec, IdGenerator ids, EventRecorder events, Clock clock) {
+                               SignedValueCodec codec, IdGenerator ids, EventRecorder events, Clock clock,
+                               MusicLetterProperties props) {
         this.letters = letters;
         this.subscriptions = subscriptions;
         this.codec = codec;
         this.ids = ids;
         this.events = events;
         this.clock = clock;
+        this.props = props;
     }
 
     public String issueToken(String letterPublicId) {
@@ -50,10 +54,14 @@ public class SenderNotifyService {
     }
 
     /**
-     * 신청. 토큰이 맞지 않거나 만료면 오류. 편지가 없으면(차단된 발신자의 유령 전송) 아무것도 하지 않고 성공처럼 끝낸다.
+     * 신청. 메일이 꺼져 있으면(ML_MAIL_MODE=disabled) 토큰을 보기 전에 거절한다.
+     * 토큰이 맞지 않거나 만료면 오류. 편지가 없으면(차단된 발신자의 유령 전송) 아무것도 하지 않고 성공처럼 끝낸다.
      */
     @Transactional
     public void subscribe(String letterPublicId, String token, String rawEmail) {
+        if (props.mail().disabled()) {
+            throw Exceptions.badRequest("MAIL_DISABLED", "지금은 이메일 알림을 쓸 수 없어요.");
+        }
         Instant now = clock.instant();
         Optional<String> signed = codec.verifyWithExpiry(PURPOSE, token, now);
         if (signed.isEmpty() || !signed.get().equals(letterPublicId)) {

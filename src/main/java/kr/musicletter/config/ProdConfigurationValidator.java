@@ -74,9 +74,14 @@ public class ProdConfigurationValidator implements InitializingBean {
         if (!p.oauth().anyEnabled()) {
             out.add("소셜 로그인이 하나도 설정되지 않았어요(ML_OAUTH_KAKAO_ID/SECRET 또는 ML_OAUTH_GOOGLE_ID/SECRET).");
         }
-        if (!p.mail().logOnly() && !StringUtils.hasText(p.mail().from())) {
+        MusicLetterProperties.Mail mail = p.mail();
+        if (!mail.smtp() && !mail.logOnly() && !mail.disabled()) {
+            out.add("ML_MAIL_MODE 는 smtp·log·disabled 중 하나여야 해요(지금: " + mail.mailMode() + ").");
+        }
+        // 보내는 주소는 실제로 보낼 때(smtp)만 필요하다.
+        if (mail.smtp() && !StringUtils.hasText(mail.from())) {
             out.add("ML_MAIL_USER(또는 ML_MAIL_FROM)가 없어요.");
-        } else if (!p.mail().logOnly() && p.mail().from().contains(EXAMPLE_MAIL_FROM)) {
+        } else if (mail.smtp() && mail.from().contains(EXAMPLE_MAIL_FROM)) {
             out.add("ML_MAIL_FROM 에 예시의 자리표시(" + EXAMPLE_MAIL_FROM + ")가 그대로 있어요.");
         }
         if (!StringUtils.hasText(p.contactEmail())) {
@@ -105,6 +110,11 @@ public class ProdConfigurationValidator implements InitializingBean {
         if (p.kakaoMode().equals("disabled")) {
             out.add(p.oauth().kakao().enabled() ? "ML_KAKAO_MODE=disabled 라 카카오 알림 연결이 꺼져 있어요(카카오 로그인은 켜져 있어요)."
                     : "카카오 키가 없어 카카오 로그인·알림이 꺼져 있어요.");
+        }
+        if (p.mail().disabled()) {
+            out.add("ML_MAIL_MODE=disabled 라 이메일 알림·이메일 인증·발신자 알림·신고 결과 메일이 모두 꺼져 있어요.");
+        } else if (p.mail().logOnly()) {
+            out.add("ML_MAIL_MODE=log 라 메일이 실제로 나가지 않아요(화면에는 보여요).");
         }
         if (p.oauth().kakao().enabled() && !StringUtils.hasText(p.kakao().adminKey())) {
             out.add("ML_KAKAO_ADMIN_KEY 가 없어, 알림 토큰이 없는 카카오 로그인 회원이 탈퇴할 때 카카오 연결을 끊지 못해요"

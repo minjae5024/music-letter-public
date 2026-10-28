@@ -67,9 +67,14 @@ export default function Outbox() {
                         type="button"
                         className="btn btn-xs"
                         onClick={async () => {
-                          const r = await api<Notice>(`/api/admin/outbox/${o.id}/retry`, { method: 'POST' })
-                          toast(r.notice)
-                          void load()
+                          try {
+                            const r = await api<Notice>(`/api/admin/outbox/${o.id}/retry`, { method: 'POST' })
+                            toast(r.notice)
+                            void load()
+                          } catch (e) {
+                            // 메일이 꺼져 있는 EMAIL 행은 서버가 400 MAIL_DISABLED 로 거부한다.
+                            toast(e instanceof ApiError ? e.message : '다시 보내지 못했어요.', 'err')
+                          }
                         }}
                       >
                         다시 보내기

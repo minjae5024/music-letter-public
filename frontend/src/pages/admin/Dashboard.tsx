@@ -127,14 +127,21 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="kpi">
-            <div className="v">
-              {d.mailUsed}
-              <span className="small muted"> / {d.mailLimit}</span>
-            </div>
+            {/* 메일이 꺼져 있으면(ML_MAIL_MODE=disabled) 예산 대신 '꺼짐'을 쓰고 게이지는 그리지 않는다. */}
+            {d.mailMode === 'disabled' ? (
+              <div className="v">꺼짐</div>
+            ) : (
+              <div className="v">
+                {d.mailUsed}
+                <span className="small muted"> / {d.mailLimit}</span>
+              </div>
+            )}
             <div className="k">오늘 메일</div>
-            <div className="gauge">
-              <i className={d.mailUsed >= 400 ? 'hot' : ''} style={{ width: `${pct(d.mailUsed, d.mailLimit)}%` }} />
-            </div>
+            {d.mailMode !== 'disabled' && (
+              <div className="gauge">
+                <i className={d.mailUsed >= 400 ? 'hot' : ''} style={{ width: `${pct(d.mailUsed, d.mailLimit)}%` }} />
+              </div>
+            )}
           </div>
           <div className="kpi">
             <div className="v">{d.outboxPending}</div>

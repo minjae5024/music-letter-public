@@ -58,19 +58,29 @@ public class NotificationSettingsService {
         this.props = props;
     }
 
-    public record SettingsView(Member member, boolean kakaoAvailable, boolean kakaoLinked, boolean kakaoFake) {
+    /** channel 은 실효 채널(저장값이 이메일이어도 메일이 꺼져 있으면 받지 않음). emailAvailable 은 kakaoAvailable 과 대칭. */
+    public record SettingsView(Member member, NotifyChannel channel, boolean emailAvailable, boolean kakaoAvailable,
+                               boolean kakaoLinked, boolean kakaoFake) {
     }
 
     @Transactional(readOnly = true)
     public SettingsView view(Long memberId) {
         Member m = members.findById(memberId).orElseThrow(() -> new Exceptions.NotFoundException("계정을 찾을 수 없어요."));
-        return new SettingsView(m, kakaoTokens.enabled(), kakaoTokens.linked(memberId),
-                props.kakaoMode().equals("fake"));
+        return new SettingsView(m, notifications.effectiveChannel(m), !props.mail().disabled(), kakaoTokens.enabled(),
+                kakaoTokens.linked(memberId), props.kakaoMode().equals("fake"));
     }
 
     @Transactional
     public void changeChannel(Long memberId, NotifyChannel channel) {
         Member m = members.findById(memberId).orElseThrow(() -> new Exceptions.NotFoundException("계정을 찾을 수 없어요."));
+        if (channel == NotifyChannel.EMAIL && props.mail().disabled()) {
+            throw mailDisabled();
+        }
+        // 메일이 꺼져 있으면 화면은 실효 채널(받지 않음)을 보여 준다. 바꾸지 않고 저장해도 이메일 선택(저장값)을 지우지 않는다
+        // (메일을 다시 켜면 그대로 돌아오게).
+        if (props.mail().disabled() && channel == notifications.effectiveChannel(m)) {
+            return;
+        }
         if (channel == NotifyChannel.EMAIL && !m.hasVerifiedEmail()) {
             throw Exceptions.badRequest("EMAIL_NOT_VERIFIED", "먼저 이메일 인증을 마쳐 주세요.");
         }
@@ -80,9 +90,12 @@ public class NotificationSettingsService {
         m.changeNotifyChannel(channel, clock.instant());
     }
 
-    /** 인증 메일 요청(하루 5번). 토큰은 해시만 저장한다. */
+    /** 인증 메일 요청(하루 5번). 토큰은 해시만 저장한다. 메일이 꺼져 있으면 횟수를 세기 전에 거절한다. */
     @Transactional
     public void requestEmailVerification(Long memberId, String rawEmail) {
+        if (props.mail().disabled()) {
+            throw mailDisabled();
+        }
         String email = rawEmail == null ? "" : rawEmail.strip();
         if (email.length() > 254 || !EMAIL.matcher(email).matches()) {
             throw Exceptions.badRequest("INVALID_EMAIL", "이메일 주소를 다시 확인해 주세요.");
@@ -101,6 +114,9 @@ public class NotificationSettingsService {
     /** 인증 링크 처리. 링크를 연 사람이 같은 계정으로 로그인해 있어야 한다. */
     @Transactional
     public String verifyEmail(Long memberId, String rawToken) {
+        if (props.mail().disabled()) {
+            throw mailDisabled();
+        }
         if (rawToken == null || rawToken.isBlank()) {
             throw Exceptions.badRequest("INVALID_TOKEN", "인증 링크가 올바르지 않아요.");
         }
@@ -176,7 +192,9 @@ public class NotificationSettingsService {
         kakaoTokens.unlink(memberId);
         members.findById(memberId).ifPresent(m -> {
             if (m.getNotifyChannel() == NotifyChannel.KAKAO) {
-                m.changeNotifyChannel(m.hasVerifiedEmail() ? NotifyChannel.EMAIL : NotifyChannel.NONE, clock.instant());
+                // 메일이 꺼져 있으면 인증된 이메일이 있어도 받지 않음으로 내린다.
+                boolean toEmail = m.hasVerifiedEmail() && !props.mail().disabled();
+                m.changeNotifyChannel(toEmail ? NotifyChannel.EMAIL : NotifyChannel.NONE, clock.instant());
             }
         });
     }
@@ -184,5 +202,10 @@ public class NotificationSettingsService {
     @Transactional
     public void dismissIssue(Long memberId) {
         members.findById(memberId).ifPresent(m -> m.clearNotifyIssue(clock.instant()));
+    }
+
+    /** ML_MAIL_MODE=disabled 에서 이메일 알림·인증을 요청했을 때. 화면 문구는 frontend/src/notices.ts 와 같다. */
+    static Exceptions.UserFacingException mailDisabled() {
+        return Exceptions.badRequest("MAIL_DISABLED", "지금은 이메일 알림을 쓸 수 없어요.");
     }
 }

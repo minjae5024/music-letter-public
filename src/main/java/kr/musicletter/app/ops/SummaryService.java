@@ -73,8 +73,13 @@ public class SummaryService {
                 .append(" · 30일 지남 ")
                 .append(letters.countStaleSnapshots(now.minus(Letter.SNAPSHOT_EXPIRES_AFTER), LetterStatus.DELETED))
                 .append('\n');
-        sb.append("어제 발송 메일 ").append(y.get("mail_sent")).append(" · 카톡 ").append(y.get("kakao_sent"))
-                .append(" · 오늘 메일 예산 ").append(mailBudget.used(now)).append('/').append(mailBudget.dailyLimit()).append('\n');
+        sb.append("어제 발송 메일 ").append(y.get("mail_sent")).append(" · 카톡 ").append(y.get("kakao_sent"));
+        if (props.mail().disabled()) {
+            sb.append(" · 메일 꺼짐");
+        } else {
+            sb.append(" · 오늘 메일 예산 ").append(mailBudget.used(now)).append('/').append(mailBudget.dailyLimit());
+        }
+        sb.append('\n');
         sb.append("아웃박스 실패 ").append(outbox.countByStatus(OutboxStatus.FAILED))
                 .append(" · 대기 ").append(outbox.countByStatus(OutboxStatus.PENDING))
                 .append(" · 미처리 신고 ").append(reports.countByStatus(ReportStatus.OPEN)).append('\n');

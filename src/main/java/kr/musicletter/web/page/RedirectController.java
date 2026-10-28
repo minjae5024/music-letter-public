@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpSession;
 import java.util.Set;
 import kr.musicletter.app.account.NotificationSettingsService;
 import kr.musicletter.app.common.Exceptions.UserFacingException;
+import kr.musicletter.config.MusicLetterProperties;
 import kr.musicletter.domain.IdGenerator;
 import kr.musicletter.web.auth.MemberPrincipal;
 import org.springframework.http.HttpHeaders;
@@ -29,21 +30,28 @@ public class RedirectController {
     static final String KAKAO_CANCELLED = "KAKAO_CANCELLED";
     static final String KAKAO_EXPIRED = "KAKAO_EXPIRED";
     static final String FAILED = "FAILED";
+    static final String MAIL_DISABLED = "MAIL_DISABLED";
     /** 화면이 문구를 가진 오류 코드. 그 밖의 오류는 FAILED 로 보낸다. */
-    static final Set<String> ERROR_CODES = Set.of("INVALID_TOKEN", "EXPIRED_TOKEN", "KAKAO_DISABLED", KAKAO_CANCELLED,
-            KAKAO_EXPIRED, "KAKAO_FAILED", "KAKAO_SCOPE", FAILED);
+    static final Set<String> ERROR_CODES = Set.of("INVALID_TOKEN", "EXPIRED_TOKEN", MAIL_DISABLED, "KAKAO_DISABLED",
+            KAKAO_CANCELLED, KAKAO_EXPIRED, "KAKAO_FAILED", "KAKAO_SCOPE", FAILED);
 
     private final NotificationSettingsService settings;
     private final IdGenerator ids;
+    private final MusicLetterProperties props;
 
-    public RedirectController(NotificationSettingsService settings, IdGenerator ids) {
+    public RedirectController(NotificationSettingsService settings, IdGenerator ids, MusicLetterProperties props) {
         this.settings = settings;
         this.ids = ids;
+        this.props = props;
     }
 
+    /** 메일이 꺼져 있으면(ML_MAIL_MODE=disabled) 토큰을 보지 않고 설정 화면으로 돌려보낸다. */
     @GetMapping("/me/verify-email")
     public ResponseEntity<Void> verify(@AuthenticationPrincipal MemberPrincipal me,
                                        @RequestParam(required = false) String token) {
+        if (props.mail().disabled()) {
+            return redirect(SETTINGS, "error", MAIL_DISABLED);
+        }
         try {
             settings.verifyEmail(me.memberId(), token);
             return redirect(SETTINGS, "notice", EMAIL_VERIFIED);

@@ -52,13 +52,15 @@ export default function Report() {
 
   if (loading) return <div className="wrap"><Spinner /></div>
   const contact = session?.site.contactEmail
+  // 메일이 꺼져 있으면(ML_MAIL_MODE=disabled) 결과 메일을 약속하지 않는다. 제출 뒤 문구는 서버가 준다.
+  const mailOff = session?.site.mailMode === 'disabled'
 
   return (
     <div className="wrap stack-lg">
       <section>
         <h1 style={{ marginTop: 6 }}>신고하기</h1>
         <p className="muted" style={{ marginTop: 6 }}>
-          공개된 편지를 신고하는 곳이에요. 24시간 안에 확인하고, 알림용 이메일을 인증해 두셨다면 결과를 그 주소로 알려 드려요.
+          공개된 편지를 신고하는 곳이에요. {mailOff ? '24시간 안에 확인해요.' : '24시간 안에 확인하고, 알림용 이메일을 인증해 두셨다면 결과를 그 주소로 알려 드려요.'}{' '}
           개인정보·성적인 내용이거나 여러 명이 신고한 편지는 확인할 때까지 공개 목록에서 내려요.
         </p>
       </section>

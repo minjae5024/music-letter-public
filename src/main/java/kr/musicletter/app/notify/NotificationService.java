@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import kr.musicletter.app.common.Times;
+import kr.musicletter.config.MusicLetterProperties;
 import kr.musicletter.domain.EmailVerification;
 import kr.musicletter.domain.Letter;
 import kr.musicletter.domain.LetterNotifySubscription;
@@ -29,6 +30,8 @@ import org.springframework.stereotype.Service;
  * 새 편지 알림은 박스마다 묶는다: 한동안 조용했던 박스의 첫 편지는 바로 알리고, 그 뒤 BATCH_WINDOW 안에 온 편지는
  * 모아서 "N통 더" 한 번으로 알린다(편지가 계속 오면 BATCH_WINDOW 마다 한 번). 박스마다 하루 DAILY_CAP 번까지만 보낸다.
  * 박스 행을 잠근 보내기 트랜잭션 안에서 불리므로 같은 박스의 알림 상태를 동시에 바꾸지 않는다.
+ * 메일이 꺼져 있으면(ML_MAIL_MODE=disabled) 이메일 알림은 아예 기록하지 않는다. 회원의 저장 채널(EMAIL)은 바꾸지 않고
+ * 실효 채널로만 받지 않음으로 본다(다시 켜면 그대로 돌아온다).
  */
 @Service
 public class NotificationService {
@@ -41,24 +44,40 @@ public class NotificationService {
 
     private final NotificationOutboxRepository outbox;
     private final RedisCounters counters;
+    private final MusicLetterProperties props;
 
-    public NotificationService(NotificationOutboxRepository outbox, RedisCounters counters) {
+    public NotificationService(NotificationOutboxRepository outbox, RedisCounters counters,
+                               MusicLetterProperties props) {
         this.outbox = outbox;
         this.counters = counters;
+        this.props = props;
+    }
+
+    /** 회원의 실효 채널. 저장값이 이메일이어도 메일이 꺼져 있으면 받지 않음이다(저장값은 그대로). */
+    public NotifyChannel effectiveChannel(Member member) {
+        if (member.getNotifyChannel() == NotifyChannel.EMAIL && mailDisabled()) {
+            return NotifyChannel.NONE;
+        }
+        return member.getNotifyChannel();
     }
 
     /** 회원의 현재 채널. 이메일은 인증된 주소가 있어야 한다. 보낼 수 없으면 null. */
-    static OutboxChannel channelFor(Member member) {
+    OutboxChannel channelFor(Member member) {
         if (member == null) {
             return null;
         }
-        if (member.getNotifyChannel() == NotifyChannel.KAKAO) {
+        NotifyChannel channel = effectiveChannel(member);
+        if (channel == NotifyChannel.KAKAO) {
             return OutboxChannel.KAKAO;
         }
-        if (member.getNotifyChannel() == NotifyChannel.EMAIL && member.hasVerifiedEmail()) {
+        if (channel == NotifyChannel.EMAIL && member.hasVerifiedEmail()) {
             return OutboxChannel.EMAIL;
         }
         return null;
+    }
+
+    private boolean mailDisabled() {
+        return props.mail().disabled();
     }
 
     /** 새 편지 알림. box 는 보내기 트랜잭션에서 잠근 엔티티(알림 묶음 상태를 여기서 바꾼다). */
@@ -147,12 +166,18 @@ public class NotificationService {
     }
 
     public void emailVerification(Member member, EmailVerification verification, String rawToken, Instant now) {
+        if (mailDisabled()) {
+            return;
+        }
         Map<String, Object> p = Map.of("token", rawToken);
         save(NotificationOutbox.create(OutboxChannel.EMAIL, OutboxType.EMAIL_VERIFY, member.getId(),
                 verification.getEmail(), "VERIFY", verification.getId(), Json.write(p), now));
     }
 
     public void senderNotify(Letter letter, MusicBox box, LetterNotifySubscription subscription, Instant now) {
+        if (mailDisabled()) {
+            return;
+        }
         Map<String, Object> p = new LinkedHashMap<>();
         p.put("boxSlug", box.getSlug());
         p.put("boxTitle", box.getTitle());
@@ -167,6 +192,9 @@ public class NotificationService {
      * 이메일이 없으면 보내지 않는다. V6 이전에 비회원이 적은 연락 이메일(contact_email)이 있는 신고는 그 주소로 보낸다.
      */
     public void reportResult(Report report, Member reporter, Instant now) {
+        if (mailDisabled()) {
+            return;
+        }
         String legacyEmail = report.getContactEmail() == null || report.getContactEmail().isBlank() ? null
                 : report.getContactEmail();
         Long memberId = null;
@@ -189,6 +217,9 @@ public class NotificationService {
      * 새로 쌓인 알림은 새 요약으로 나가고 같은 묶음은 두 번 들어가지 않는다.
      */
     public void digest(Long memberId, long lastOutboxId, String dayKey, Map<String, Object> payload, Instant now) {
+        if (mailDisabled()) {
+            return;
+        }
         String key = "DIGEST:EMAIL:M" + memberId + ":O" + lastOutboxId;
         save(NotificationOutbox.createWithKey(key, OutboxChannel.EMAIL, OutboxType.DIGEST, memberId, null, "DAY",
                 Long.parseLong(dayKey), Json.write(payload), now));

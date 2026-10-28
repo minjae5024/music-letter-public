@@ -23,6 +23,7 @@ import kr.musicletter.infra.discord.LoggingDiscordTransport;
 import kr.musicletter.infra.kakao.FakeKakaoApi;
 import kr.musicletter.infra.kakao.HttpKakaoApi;
 import kr.musicletter.infra.kakao.KakaoApi;
+import kr.musicletter.infra.mail.DisabledMailGateway;
 import kr.musicletter.infra.mail.LoggingMailGateway;
 import kr.musicletter.infra.mail.MailBudget;
 import kr.musicletter.infra.mail.MailGateway;
@@ -179,14 +180,28 @@ public class InfraConfig {
                 props.kakao().authBaseUrl(), client.clientId(), client.clientSecret(), props.kakao().adminKey());
     }
 
+    /**
+     * ML_MAIL_MODE: log 는 로그 구현, disabled 는 던지는 구현(OutboxWorker 가 EMAIL 행을 먼저 취소하므로 불리지 않는다),
+     * smtp 는 JavaMailSender 가 있을 때만 실제 발송. 모르는 값이나 JavaMailSender 가 없으면 로그 구현으로 가고 경고한다.
+     */
     @Bean
     MailGateway mailGateway(MusicLetterProperties props, ObjectProvider<JavaMailSender> sender) {
-        JavaMailSender javaMail = sender.getIfAvailable();
-        if (props.mail().logOnly() || javaMail == null) {
+        MusicLetterProperties.Mail mail = props.mail();
+        if (mail.logOnly()) {
             log.warn("Mail: 로그 모드(실제로 보내지 않음)");
             return new LoggingMailGateway();
         }
-        String from = StringUtils.hasText(props.mail().from()) ? props.mail().from() : "noreply@localhost";
+        if (mail.disabled()) {
+            log.info("Mail: disabled(이메일 기능 꺼짐)");
+            return new DisabledMailGateway();
+        }
+        JavaMailSender javaMail = sender.getIfAvailable();
+        if (!mail.smtp() || javaMail == null) {
+            log.warn("Mail: 로그 모드(실제로 보내지 않음). {}", mail.smtp() ? "JavaMailSender 가 없음"
+                    : "ML_MAIL_MODE=" + mail.mailMode() + " 는 모르는 값(smtp·log·disabled)");
+            return new LoggingMailGateway();
+        }
+        String from = StringUtils.hasText(mail.from()) ? mail.from() : "noreply@localhost";
         return new SmtpMailGateway(javaMail, from, props.contactEmail());
     }
 

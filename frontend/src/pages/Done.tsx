@@ -19,7 +19,8 @@ export default function Done() {
   if (!sent) return <Navigate to={`/b/${slug}`} replace />
   // 예전 판에서 저장해 둔 값에는 타일이 없을 수 있다.
   const tile: Tile | undefined = sent.tile ?? undefined
-  // 메일이 나가지 않는 설정(로그 모드)이면 신청 칸을 보이지 않는다. 신청해도 알림이 가지 않는다.
+  // 메일이 나가지 않는 설정(log·disabled 모드)이면 신청 칸을 보이지 않는다. 신청해도 알림이 가지 않는다.
+  // disabled 면 서버가 notifyToken 도 null 로 주므로 토큰이 없을 때도 숨긴다.
   const mailEnabled = session?.site.mailEnabled === true
 
   async function subscribe(e: React.FormEvent) {
@@ -75,7 +76,7 @@ export default function Done() {
         </section>
       )}
 
-      {mailEnabled && (
+      {mailEnabled && sent.notifyToken && (
         <section className="card stack">
           <p className="label" style={{ marginBottom: 0 }}>
             <span className="row" style={{ gap: 8 }}>

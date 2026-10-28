@@ -104,6 +104,6 @@ public class AdminDashboardService {
                 metrics.signals(today.minusDays(13), today),
                 jobs.lastSuccess(),
                 props.youtube().useFake() ? "fake" : "http", props.kakaoMode(),
-                props.mail().logOnly() ? "log" : "smtp");
+                props.mail().mailMode());
     }
 }

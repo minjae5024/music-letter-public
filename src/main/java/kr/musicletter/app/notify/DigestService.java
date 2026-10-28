@@ -7,7 +7,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import kr.musicletter.app.common.Times;
+import kr.musicletter.config.MusicLetterProperties;
 import kr.musicletter.domain.NotificationOutbox;
+import kr.musicletter.domain.OutboxEnums.OutboxChannel;
 import kr.musicletter.domain.OutboxEnums.OutboxStatus;
 import kr.musicletter.domain.OutboxEnums.OutboxType;
 import kr.musicletter.infra.Json;
@@ -26,15 +28,24 @@ public class DigestService {
     private final NotificationOutboxRepository outbox;
     private final NotificationService notifications;
     private final Clock clock;
+    private final MusicLetterProperties props;
 
-    public DigestService(NotificationOutboxRepository outbox, NotificationService notifications, Clock clock) {
+    public DigestService(NotificationOutboxRepository outbox, NotificationService notifications, Clock clock,
+                         MusicLetterProperties props) {
         this.outbox = outbox;
         this.notifications = notifications;
         this.clock = clock;
+        this.props = props;
     }
 
     @Transactional
     public int buildDigests() {
+        // 메일이 꺼져 있으면 요약도 없다(잡은 성공). 끄기 전에 요약을 기다리던 메일은 취소한다(다시 켠 날 지난 편지가
+        // 오늘 것으로 묶여 나가지 않게). 취소한 행은 보관 기간 정리가 30일 뒤 지운다.
+        if (props.mail().disabled()) {
+            outbox.cancelSkippedDigest(OutboxChannel.EMAIL, OutboxStatus.SKIPPED_DIGEST, OutboxStatus.CANCELLED);
+            return 0;
+        }
         Instant now = clock.instant();
         List<NotificationOutbox> skipped = outbox.findForDigest(OutboxStatus.SKIPPED_DIGEST,
                 List.of(OutboxType.LETTER_RECEIVED, OutboxType.LETTER_BATCH, OutboxType.SEAL_OPENED));

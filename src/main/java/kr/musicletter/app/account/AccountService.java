@@ -53,6 +53,7 @@ public class AccountService {
     private final KakaoUnlinkService kakaoUnlinks;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final MusicLetterProperties props;
     private final List<String> adminIds;
 
     public AccountService(MemberRepository members, MemberTermsRepository terms, MusicBoxRepository boxes,
@@ -73,6 +74,7 @@ public class AccountService {
         this.kakaoUnlinks = kakaoUnlinks;
         this.tx = tx;
         this.clock = clock;
+        this.props = props;
         this.adminIds = props.admin().normalizedIds();
     }
 
@@ -97,7 +99,7 @@ public class AccountService {
     /**
      * 가입 확인. 14세·약관·처리방침 중 하나라도 빠지면 거절한다.
      * 로그인 계정의 이메일은 선택 동의(useLoginEmail)를 했을 때만 알림용으로 저장한다. 고르지 않으면 이메일 없이 가입하고
-     * 알림은 받지 않음이다(나중에 알림 설정에서 등록).
+     * 알림은 받지 않음이다(나중에 알림 설정에서 등록). 메일이 꺼져 있으면(ML_MAIL_MODE=disabled) 골라도 저장하지 않는다.
      */
     public Member signUp(LoginIdentity identity, boolean ageOver14, boolean agreeTerms, boolean agreePrivacy,
                          boolean useLoginEmail) {
@@ -107,10 +109,11 @@ public class AccountService {
         if (!agreeTerms || !agreePrivacy) {
             throw Exceptions.badRequest("TERMS_REQUIRED", "이용약관과 개인정보처리방침에 동의해 주세요.");
         }
+        boolean saveEmail = useLoginEmail && !props.mail().disabled();
         try {
             return tx.execute(s -> {
                 Instant now = clock.instant();
-                String email = useLoginEmail ? identity.email() : null;
+                String email = saveEmail ? identity.email() : null;
                 Member m = members.save(Member.signUp(identity.provider(), identity.providerUserId(),
                         email, email != null && identity.emailVerified(), roleFor(identity), now));
                 terms.save(MemberTerms.agree(m.getId(), now));

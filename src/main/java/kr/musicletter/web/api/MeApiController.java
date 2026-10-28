@@ -12,6 +12,7 @@ import kr.musicletter.app.box.BoxService;
 import kr.musicletter.app.box.InboxService;
 import kr.musicletter.app.common.Exceptions;
 import kr.musicletter.app.common.Times;
+import kr.musicletter.app.notify.NotificationService;
 import kr.musicletter.app.report.ReportService;
 import kr.musicletter.config.MusicLetterProperties;
 import kr.musicletter.domain.Member;
@@ -41,18 +42,20 @@ public class MeApiController {
     private final InboxService inbox;
     private final ReportService reports;
     private final NotificationSettingsService settings;
+    private final NotificationService notifications;
     private final SenderIdentityService senders;
     private final MusicLetterProperties props;
     private final LetterViews views;
 
     public MeApiController(AccountService accounts, BoxService boxes, InboxService inbox, ReportService reports,
-                           NotificationSettingsService settings, SenderIdentityService senders,
-                           MusicLetterProperties props, LetterViews views) {
+                           NotificationSettingsService settings, NotificationService notifications,
+                           SenderIdentityService senders, MusicLetterProperties props, LetterViews views) {
         this.accounts = accounts;
         this.boxes = boxes;
         this.inbox = inbox;
         this.reports = reports;
         this.settings = settings;
+        this.notifications = notifications;
         this.senders = senders;
         this.props = props;
         this.views = views;
@@ -66,7 +69,8 @@ public class MeApiController {
         Map<String, Object> m = new LinkedHashMap<>();
         Map<String, Object> mem = new LinkedHashMap<>();
         mem.put("email", member.getEmail());
-        mem.put("notifyChannelLabel", member.getNotifyChannel().label());
+        // 실효 채널의 이름(이메일 알림을 골랐어도 메일이 꺼져 있으면 '받지 않음').
+        mem.put("notifyChannelLabel", notifications.effectiveChannel(member).label());
         mem.put("notifyIssue", member.getNotifyIssue());
         m.put("member", mem);
         m.put("boxes", boxes.listMine(me.memberId()).stream().map(s -> {
@@ -252,9 +256,11 @@ public class MeApiController {
     public Map<String, Object> notifications(@AuthenticationPrincipal MemberPrincipal me) {
         NotificationSettingsService.SettingsView view = settings.view(me.memberId());
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("channel", view.member().getNotifyChannel().name());
+        // channel 은 실효 채널. email·emailVerified 는 메일이 꺼져 있어도 내린다(지우기 버튼이 동작해야 한다).
+        m.put("channel", view.channel().name());
         m.put("email", view.member().getEmail());
         m.put("emailVerified", view.member().hasVerifiedEmail());
+        m.put("emailAvailable", view.emailAvailable());
         m.put("kakaoAvailable", view.kakaoAvailable());
         m.put("kakaoLinked", view.kakaoLinked());
         m.put("kakaoFake", view.kakaoFake());

@@ -117,10 +117,13 @@ public class Member {
         this.updatedAt = now;
     }
 
-    /** 채널에 문제가 생겨 다른 채널로 내린다. 수신함 상단 배너로 알린다. */
-    public void downgradeNotifyChannel(String issue, Instant now) {
+    /**
+     * 채널에 문제가 생겨 다른 채널로 내린다. 수신함 상단 배너로 알린다.
+     * emailAllowed 가 false 면(메일이 꺼져 있으면) 인증된 이메일이 있어도 받지 않음으로 내린다. 도메인은 메일 모드를 모른다.
+     */
+    public void downgradeNotifyChannel(String issue, Instant now, boolean emailAllowed) {
         this.notifyIssue = issue;
-        this.notifyChannel = hasVerifiedEmail() ? NotifyChannel.EMAIL : NotifyChannel.NONE;
+        this.notifyChannel = emailAllowed && hasVerifiedEmail() ? NotifyChannel.EMAIL : NotifyChannel.NONE;
         this.updatedAt = now;
     }
 

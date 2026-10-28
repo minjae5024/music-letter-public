@@ -18,10 +18,12 @@ import kr.musicletter.app.ops.MetricsService;
 import kr.musicletter.app.ops.OpsJobs;
 import kr.musicletter.app.report.ModerationService;
 import kr.musicletter.app.report.ReportService;
+import kr.musicletter.config.MusicLetterProperties;
 import kr.musicletter.domain.IdGenerator;
 import kr.musicletter.domain.Letter;
 import kr.musicletter.domain.MusicBox;
 import kr.musicletter.domain.NotificationOutbox;
+import kr.musicletter.domain.OutboxEnums.OutboxChannel;
 import kr.musicletter.domain.OutboxEnums.OutboxStatus;
 import kr.musicletter.domain.Report;
 import kr.musicletter.domain.ReportEnums.ReportAction;
@@ -65,11 +67,13 @@ public class AdminApiController {
     private final MetricsService metrics;
     private final BannedWords bannedWords;
     private final Clock clock;
+    private final MusicLetterProperties props;
 
     public AdminApiController(AdminDashboardService dashboard, ReportService reports, ModerationService moderation,
                               ReportRepository reportRepository, LetterRepository letters, MusicBoxRepository boxes,
                               NotificationOutboxRepository outbox, OpsJobs jobs, JobRunner jobRunner,
-                              MetricsService metrics, BannedWords bannedWords, Clock clock) {
+                              MetricsService metrics, BannedWords bannedWords, Clock clock,
+                              MusicLetterProperties props) {
         this.dashboard = dashboard;
         this.reports = reports;
         this.moderation = moderation;
@@ -82,6 +86,7 @@ public class AdminApiController {
         this.metrics = metrics;
         this.bannedWords = bannedWords;
         this.clock = clock;
+        this.props = props;
     }
 
     @GetMapping("/dashboard")
@@ -359,10 +364,14 @@ public class AdminApiController {
         return m;
     }
 
+    /** 다시 보내기. 메일이 꺼져 있으면(ML_MAIL_MODE=disabled) EMAIL 행은 되살려도 워커가 다시 취소하므로 거절한다. */
     @PostMapping("/outbox/{id}/retry")
     @Transactional
     public Dtos.Notice retry(@PathVariable Long id) {
         Optional<NotificationOutbox> row = outbox.findById(id);
+        if (row.isPresent() && row.get().getChannel() == OutboxChannel.EMAIL && props.mail().disabled()) {
+            throw Exceptions.badRequest("MAIL_DISABLED", "메일이 꺼져 있어 보낼 수 없어요.");
+        }
         row.ifPresent(o -> o.retryNow(clock.instant()));
         return new Dtos.Notice(row.isPresent() ? "다시 보내도록 예약했어요." : "알림을 찾지 못했어요.");
     }

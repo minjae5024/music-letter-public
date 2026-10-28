@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import kr.musicletter.app.ops.EventRecorder;
 import kr.musicletter.app.ops.MlMetrics;
+import kr.musicletter.config.MusicLetterProperties;
 import kr.musicletter.domain.EventType;
 import kr.musicletter.domain.Member;
 import kr.musicletter.domain.NotificationOutbox;
@@ -38,6 +39,12 @@ public class OutboxWorker {
     private static final Logger log = LoggerFactory.getLogger(OutboxWorker.class);
     private static final int BATCH = 20;
     private static final Duration LEASE = Duration.ofMinutes(5);
+    /**
+     * 메일 모드를 바꾸는 배포에서는 두 슬롯이 1분쯤 함께 돈다. 메일이 꺼진 슬롯은 이보다 어린 EMAIL 행을 취소하지 않고 미뤄,
+     * 아직 메일을 보내는 슬롯이 보내게 한다. 그보다 오래된 행(전환 전에 남은 것)만 취소한다.
+     */
+    public static final Duration MAIL_SWITCH_GRACE = Duration.ofMinutes(2);
+    private static final Duration MAIL_SWITCH_RETRY = Duration.ofSeconds(30);
     static final Duration FAILURE_WINDOW = Duration.ofHours(1);
     static final int FAILURE_ALERT_THRESHOLD = 10;
 
@@ -53,11 +60,12 @@ public class OutboxWorker {
     private final MlMetrics metrics;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final MusicLetterProperties props;
 
     public OutboxWorker(NotificationOutboxRepository outbox, MemberRepository members,
                         LetterNotifySubscriptionRepository subscriptions, MessageComposer composer, MailGateway mail,
                         MailBudget mailBudget, KakaoTokenService kakao, DiscordNotifier discord, EventRecorder events,
-                        MlMetrics metrics, TransactionTemplate tx, Clock clock) {
+                        MlMetrics metrics, TransactionTemplate tx, Clock clock, MusicLetterProperties props) {
         this.outbox = outbox;
         this.members = members;
         this.subscriptions = subscriptions;
@@ -70,6 +78,7 @@ public class OutboxWorker {
         this.metrics = metrics;
         this.tx = tx;
         this.clock = clock;
+        this.props = props;
     }
 
     /** 보낼 차례가 된 알림을 처리하고 처리한 건수를 돌려준다. */
@@ -108,6 +117,19 @@ public class OutboxWorker {
         }
         if (member != null && memberChannelType(o.getType()) && !channelMatches(member, o.getChannel())) {
             finish(id, n -> n.cancel("channel changed"));
+            return;
+        }
+        // 메일이 꺼져 있으면(ML_MAIL_MODE=disabled) 모드를 바꾸기 전에 남은 EMAIL 행을 여기서 취소한다. 막 생긴 행은
+        // 함께 도는 다른 슬롯이 보낼 수 있게 잠깐 미룬다(MAIL_SWITCH_GRACE). 예산·디스코드·게이트웨이는 건드리지 않는다
+        // (mail-400/450/auth 경보가 나지 않게). 발신자 알림이면 보낼 수 없게 된 신청 행(발신자 이메일)도 지운다.
+        if (o.getChannel() == OutboxChannel.EMAIL && props.mail().disabled()) {
+            if (o.getCreatedAt() != null && o.getCreatedAt().isAfter(now.minus(MAIL_SWITCH_GRACE))) {
+                finish(id, n -> n.scheduleAt(now.plus(MAIL_SWITCH_RETRY)));
+                return;
+            }
+            finish(id, n -> n.cancel("mail disabled"));
+            deleteSenderSubscription(o);
+            metrics.notification(o.getChannel().name(), "cancelled");
             return;
         }
         MessageComposer.Composed msg = composer.compose(o, member);
@@ -215,6 +237,11 @@ public class OutboxWorker {
     }
 
     private void afterSent(NotificationOutbox o) {
+        deleteSenderSubscription(o);
+    }
+
+    /** 발신자 알림이 끝나면(보냈거나, 메일이 꺼져 취소했거나) 신청 행(발신자 이메일)을 지운다. */
+    private void deleteSenderSubscription(NotificationOutbox o) {
         if (o.getType() == OutboxType.SENDER_NOTIFY) {
             Object subId = Json.map(o.getPayload()).get("subscriptionId");
             if (subId instanceof Number n) {

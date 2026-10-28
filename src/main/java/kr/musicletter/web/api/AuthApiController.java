@@ -8,6 +8,7 @@ import java.util.Map;
 import kr.musicletter.app.account.AccountService;
 import kr.musicletter.app.account.LoginIdentity;
 import kr.musicletter.app.common.Exceptions.NotFoundException;
+import kr.musicletter.config.MusicLetterProperties;
 import kr.musicletter.domain.Member;
 import kr.musicletter.web.auth.LoginCompletion;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,23 +25,29 @@ public class AuthApiController {
 
     private final AccountService accounts;
     private final LoginCompletion completion;
+    private final MusicLetterProperties props;
 
-    public AuthApiController(AccountService accounts, LoginCompletion completion) {
+    public AuthApiController(AccountService accounts, LoginCompletion completion, MusicLetterProperties props) {
         this.accounts = accounts;
         this.completion = completion;
+        this.props = props;
     }
 
-    /** 가입 화면: 제공자 이름과, 선택 동의 칸에 보여 줄 로그인 계정의 이메일(없으면 null)·제공자 인증 여부. */
+    /**
+     * 가입 화면: 제공자 이름과, 선택 동의 칸에 보여 줄 로그인 계정의 이메일(없으면 null)·제공자 인증 여부.
+     * 메일이 꺼져 있으면(ML_MAIL_MODE=disabled) 이메일을 주지 않아 화면이 선택 칸을 그리지 않는다.
+     */
     @GetMapping("/api/signup/pending")
     public Map<String, Object> pending(HttpServletRequest request) {
         LoginIdentity pending = pendingIdentity(request);
         if (pending == null) {
             throw new NotFoundException("가입 대기 정보가 없어요. 다시 로그인해 주세요.");
         }
+        String email = props.mail().disabled() ? null : pending.email();
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("providerLabel", pending.provider().label());
-        m.put("loginEmail", pending.email());
-        m.put("loginEmailVerified", pending.email() != null && pending.emailVerified());
+        m.put("loginEmail", email);
+        m.put("loginEmailVerified", email != null && pending.emailVerified());
         return m;
     }
 
