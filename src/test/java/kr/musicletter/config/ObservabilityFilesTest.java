@@ -138,6 +138,17 @@ class ObservabilityFilesTest {
         List<String> variables = new ArrayList<>();
         collect(dashboard.get("templating"), "name", variables);
         assertThat(variables).contains("ds_prom", "ds_loki");
+        // Grafana Cloud 스택에는 Loki 데이터소스가 셋(logs·alert-state-history·usage-insights)이고 변수는 이름순 첫 것을
+        // 기본으로 잡아 로그 패널이 경보 이력 저장소를 보고 비었다. 부속 둘을 빼야 기본이 logs 가 된다.
+        List<String> regexes = new ArrayList<>();
+        collect(dashboard.get("templating"), "regex", regexes);
+        assertThat(regexes).anySatisfy(r -> {
+            assertThat(r).contains("alert-state-history", "usage-insights");
+            String pattern = r.substring(1, r.lastIndexOf('/'));
+            assertThat("grafanacloud-x-logs").matches(pattern);
+            assertThat("grafanacloud-x-alert-state-history").doesNotMatch(pattern);
+            assertThat("grafanacloud-x-usage-insights").doesNotMatch(pattern);
+        });
 
         List<String> exprs = new ArrayList<>();
         collect(panels, "expr", exprs);
@@ -207,6 +218,9 @@ class ObservabilityFilesTest {
                 .containsPattern("slot\\s*=\\s*\"blue\"")
                 .containsPattern("slot\\s*=\\s*\"green\"")
                 .containsPattern("job_name\\s*=\\s*\"integrations/node_exporter\"")
+                // 내장 unix 수집기의 타깃은 job="integrations/unix" 를 달고 와 job_name 을 덮는다. relabel 로 바꿔야
+                // 대시보드·경보의 job="integrations/node_exporter" 가 맞는다(실서버에서 integrations/unix 로 올라왔던 것).
+                .containsPattern("target_label = \"job\"\\s+replacement\\s+= \"integrations/node_exporter\"")
                 .contains("/var/log/musicletter/app.log", "/var/log/musicletter/access.log",
                         "/var/log/musicletter/admin.log")
                 .contains("musicletter@", "nginx", "alloy", "loki.source.journal");

@@ -55,7 +55,7 @@
         "current": {},
         "hide": 0,
         "refresh": 1,
-        "regex": "",
+        "regex": "/^(?!.*(alert-state-history|usage-insights)).*$/",
         "options": []
       }
     ]

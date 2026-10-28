@@ -87,10 +87,17 @@ discovery.relabel "node" {
 		target_label = "instance"
 		replacement  = constants.hostname
 	}
+
+	// 내장 수집기의 타깃에는 job="integrations/unix" 가 붙어 있어 scrape 의 job_name 을 덮는다.
+	// 대시보드·경보가 고르는 이름으로 바꾼다(실서버에서 integrations/unix 로 올라와 패널이 비었던 것).
+	rule {
+		target_label = "job"
+		replacement  = "integrations/node_exporter"
+	}
 }
 
 prometheus.scrape "node" {
-	// Grafana Cloud 의 Linux 통합 대시보드가 기대하는 job 이름이다(설치하면 그대로 쓸 수 있다).
+	// Grafana Cloud 의 Linux 통합 대시보드가 기대하는 job 이름이다(설치하면 그대로 쓸 수 있다). 실제 라벨은 위 relabel 이 정한다.
 	job_name        = "integrations/node_exporter"
 	targets         = discovery.relabel.node.output
 	scrape_interval = "15s"
