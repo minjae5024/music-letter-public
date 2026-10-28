@@ -102,6 +102,11 @@ management:
   endpoint:
     health:
       show-details: never
+  health:
+    mail:
+      # Boot 의 mail 헬스 지표는 호출마다 smtp.gmail.com 에 SMTP 로그인을 시도하고 log·disabled 모드나 자격 증명 없음이면
+      # 전체 상태를 DOWN 으로 만든다. 배포·nginx 는 /healthz(DB·Redis)만 본다. 모드와 무관하게 늘 끈다.
+      enabled: false
   info:
     env:
       enabled: false

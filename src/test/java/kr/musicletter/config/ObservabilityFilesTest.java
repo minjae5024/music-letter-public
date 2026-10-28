@@ -241,6 +241,13 @@ class ObservabilityFilesTest {
     }
 
     @Test
+    void 메일_헬스_지표는_꺼_둔다() {
+        // Boot 의 mail 헬스 지표는 호출마다 SMTP 로그인을 시도해, 메일을 끈 모드(log·disabled)나 자격 증명이 없으면
+        // /actuator/health 를 DOWN(503)으로 만든다(실서버에서 liveness·readiness 는 UP 인데 전체가 DOWN 이던 것).
+        assertThat(appYaml().getProperty("management.health.mail.enabled")).isEqualTo("false");
+    }
+
+    @Test
     void 분위수_패널이_쓰는_타이머는_application_yml에_SLO_버킷이_있다() throws IOException {
         Properties app = appYaml();
         Matcher m = Pattern.compile("\\b([a-z0-9_]+)_seconds_bucket\\b").matcher(read(DASHBOARD) + read(ALERTS));
