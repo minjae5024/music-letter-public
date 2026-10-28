@@ -12,6 +12,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Predicate;
 import kr.musicletter.domain.Member;
 import kr.musicletter.domain.MusicBox;
 import kr.musicletter.app.box.BoxService;
@@ -145,9 +147,27 @@ class RealServerIntegrationTest extends IntegrationTest {
     void 접속_로그에는_IP_원값_대신_해시만_남긴다(CapturedOutput output) throws Exception {
         get("/p/terms", "X-Forwarded-For", "203.0.113.77", "CF-Connecting-IP", "203.0.113.77");
 
-        String line = output.getAll().lines().filter(l -> l.contains("ACCESS") && l.contains("GET /p/terms"))
-                .findFirst().orElseThrow();
+        String line = awaitLine(output, l -> l.contains("ACCESS") && l.contains("GET /p/terms"));
         assertThat(line).containsPattern("ip=[0-9a-f]{12} ").doesNotContain("203.0.113.77");
+    }
+
+    /**
+     * AccessLogFilter 는 응답을 보낸 뒤(finally) 한 줄을 쓴다. 메시지 변환기가 본문을 flush 하면 클라이언트는 Content-Length 만큼
+     * 받는 즉시 돌아오므로(keep-alive) 테스트 스레드가 서버 스레드보다 먼저 출력을 읽을 수 있다. 그 줄이 나올 때까지 잠깐 기다린다.
+     * 소켓에 Connection: close 로 보내고 EOF 까지 읽는 테스트(NginxFront·DockerFront)는 연결이 요청 처리 뒤에 닫혀 기다릴 필요가 없다.
+     */
+    private static String awaitLine(CapturedOutput output, Predicate<String> match) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (true) {
+            Optional<String> line = output.getAll().lines().filter(match).findFirst();
+            if (line.isPresent()) {
+                return line.get();
+            }
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("5초 안에 접속 로그 줄이 나오지 않았다:\n" + output.getAll());
+            }
+            Thread.sleep(20);
+        }
     }
 
     @Test
