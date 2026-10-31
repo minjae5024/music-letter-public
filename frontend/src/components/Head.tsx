@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useSession } from './Session'
-import { analyticsAllowedHere, gaPath, onConsentChange, readConsent } from '../analytics'
+import { analyticsAllowedHere, gaPath, gaReferrer, onConsentChange, readConsent } from '../analytics'
 
 declare global {
   interface Window {
@@ -61,11 +61,13 @@ export default function Head() {
       if (gaId && window.gtag && sentFor.current !== path) {
         sentFor.current = path
         const safe = gaPath(path)
-        window.gtag('set', { page_location: window.location.origin + safe, page_path: safe, page_title: safe })
+        const referrer = gaReferrer(document.referrer)
+        window.gtag('set', { page_location: window.location.origin + safe, page_path: safe, page_title: safe, page_referrer: referrer })
         window.gtag('event', 'page_view', {
           page_path: safe,
           page_location: window.location.origin + safe,
           page_title: safe,
+          page_referrer: referrer,
         })
       }
     }

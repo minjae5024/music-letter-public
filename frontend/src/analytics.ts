@@ -83,3 +83,17 @@ export function gaPath(path: string) {
     .replace(/^\/n\/unsubscribe\/[^/]+/, '/n/unsubscribe/:token')
     .replace(/^\/me\/boxes\/(?!new$)[^/]+/, '/me/boxes/:id')
 }
+
+/**
+ * GA 로 보낼 이전 주소(page_referrer). GA 는 따로 정하지 않으면 document.referrer 를 그대로 보내므로,
+ * 이 사이트 안의 주소는 gaPath 로 정리하고 바깥 주소는 도메인만 남긴다(경로·쿼리에 토큰이 있을 수 있다).
+ */
+export function gaReferrer(ref: string) {
+  if (!ref) return ''
+  try {
+    const u = new URL(ref)
+    return u.origin === window.location.origin ? u.origin + gaPath(u.pathname) : u.origin
+  } catch {
+    return ''
+  }
+}

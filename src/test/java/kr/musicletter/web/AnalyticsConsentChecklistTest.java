@@ -39,6 +39,8 @@ class AnalyticsConsentChecklistTest {
         String head = read("components/Head.tsx");
         // 화면 제목(박스 이름)과 실제 주소(window.location.href) 대신 정리한 주소를 보낸다.
         assertThat(head).contains("const safe = gaPath(path)").contains("page_title: safe")
+                // 이전 주소도 정리한다(GA 는 따로 주지 않으면 document.referrer 전체를 dr 로 보낸다).
+                .contains("const referrer = gaReferrer(document.referrer)").contains("page_referrer: referrer")
                 .doesNotContain("page_location: window.location.href").doesNotContain("page_title: document.title");
     }
 
