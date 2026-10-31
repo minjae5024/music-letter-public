@@ -45,11 +45,10 @@ public class MessageComposer {
             return new Composed("[" + box + "] " + p.get("seq") + "통째 편지가 도착했어요", withFooter(text, link), link,
                     "뮤직박스 보기");
         }
-        String song = str(p, "videoTitle");
-        String channel = str(p, "channel");
-        String text = "[" + box + "] 새 편지가 도착했어요.\n노래: " + song + (channel.isEmpty() ? "" : " · " + channel)
-                + capNote(p);
-        return new Composed("[" + box + "] 새 편지: " + song, withFooter(text, link), link, "편지 보기");
+        // 곡명·채널은 넣지 않는다. YouTube API 데이터를 메일·카카오톡으로 내보내지 않고(YouTube API 정책 III.G),
+        // 직접 적은 노래도 같은 모양으로 둔다. 노래는 수신함에서 본다.
+        String text = "[" + box + "] 새 노래 편지가 도착했어요.\n수신함에서 노래와 편지를 확인해 보세요." + capNote(p);
+        return new Composed("[" + box + "] 새 노래 편지가 도착했어요", withFooter(text, link), link, "편지 보기");
     }
 
     /** 방금 알린 박스에 이어서 온 편지를 모은 알림. 곡 정보 없이 통 수만 알린다. */

@@ -110,11 +110,7 @@ public class NotificationService {
         // 2. 조용했던 박스: 바로 알린다.
         if (last == null || !now.isBefore(last.plus(BATCH_WINDOW))) {
             p.put("seq", letter.getSeqNo());
-            if (!sealed) {
-                // 직접 적은 노래는 제목·가수를 영상 제목·채널 자리에 쓴다.
-                p.put("videoTitle", letter.hasVideo() ? letter.getVideoTitle() : letter.getSongTitle());
-                p.put("channel", letter.hasVideo() ? letter.getChannelTitle() : letter.getSongArtist());
-            }
+            // 곡명·채널은 알림에 넣지 않는다(MessageComposer.letterReceived).
             save(NotificationOutbox.create(channel, OutboxType.LETTER_RECEIVED, owner.getId(), null, "LETTER",
                     letter.getId(), Json.write(p), now));
             box.recordNotify(now, null);

@@ -70,7 +70,7 @@ class NotificationIntegrationTest extends IntegrationTest {
 
         MimeMessage[] mails = MAIL.getReceivedMessages();
         assertThat(mails).hasSize(1);
-        assertThat(mails[0].getSubject()).isEqualTo("[출근길] 새 편지: 샘플 곡 - 밤 산책");
+        assertThat(mails[0].getSubject()).isEqualTo("[출근길] 새 노래 편지가 도착했어요");
         assertThat(mails[0].getAllRecipients()[0].toString()).isEqualTo("owner@example.com");
         // 보내는 사람은 서비스 이름으로 보이고, 답장은 문의 메일함(ML_CONTACT_EMAIL)으로 간다.
         assertThat(mails[0].getFrom()[0].toString()).isEqualTo("Music Letter <noreply@test.local>");
@@ -82,15 +82,17 @@ class NotificationIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    void 직접_적은_노래는_제목과_가수로_알린다() throws Exception {
+    void 새_편지_알림에는_곡명과_가수를_넣지_않는다() throws Exception {
         Member owner = fixtures.memberWithEmail("owner", "owner@example.com");
         fixtures.sendText(fixtures.box(owner, "잠들기 전"), "a", "밤편지", "아이유", "비밀");
 
         worker.processDue();
 
         MimeMessage mail = MAIL.getReceivedMessages()[0];
-        assertThat(mail.getSubject()).isEqualTo("[잠들기 전] 새 편지: 밤편지");
-        assertThat(text(mail)).contains("노래: 밤편지 · 아이유").doesNotContain("비밀");
+        // 유튜브 영상 정보(YouTube API 데이터)를 메일로 내보내지 않으므로, 직접 적은 노래도 같은 모양으로 곡 정보를 뺀다.
+        assertThat(mail.getSubject()).isEqualTo("[잠들기 전] 새 노래 편지가 도착했어요");
+        assertThat(text(mail)).contains("수신함에서 노래와 편지를 확인해 보세요").doesNotContain("밤편지").doesNotContain("아이유")
+                .doesNotContain("비밀");
     }
 
     @Test
@@ -117,7 +119,7 @@ class NotificationIntegrationTest extends IntegrationTest {
         // 첫 통은 바로, 나머지는 모아서 20분 뒤에.
         assertThat(worker.processDue()).isEqualTo(1);
         assertThat(MAIL.getReceivedMessages()).singleElement()
-                .satisfies(m -> assertThat(m.getSubject()).isEqualTo("[인기 박스] 새 편지: 샘플 곡 - 밤 산책"));
+                .satisfies(m -> assertThat(m.getSubject()).isEqualTo("[인기 박스] 새 노래 편지가 도착했어요"));
         assertThat(count("SELECT COUNT(*) FROM notification_outbox")).isEqualTo(2);
 
         clock.advance(Duration.ofMinutes(20).plusSeconds(1));
@@ -138,7 +140,7 @@ class NotificationIntegrationTest extends IntegrationTest {
         clock.advance(Duration.ofHours(1));
         fixtures.send(box, "e", "9bZkp7q19f0", "다섯");
         assertThat(worker.processDue()).isEqualTo(1);
-        assertThat(MAIL.getReceivedMessages()[3].getSubject()).startsWith("[인기 박스] 새 편지:");
+        assertThat(MAIL.getReceivedMessages()[3].getSubject()).isEqualTo("[인기 박스] 새 노래 편지가 도착했어요");
     }
 
     @Test
@@ -331,7 +333,8 @@ class NotificationIntegrationTest extends IntegrationTest {
         worker.processDue();
 
         assertThat(fake.sentMessages()).hasSize(before + 1);
-        assertThat(fake.sentMessages().get(before)).contains("[카톡 박스] 새 편지가 도착했어요");
+        assertThat(fake.sentMessages().get(before)).contains("[카톡 박스] 새 노래 편지가 도착했어요")
+                .doesNotContain("샘플 곡");
         assertThat(count("SELECT COUNT(*) FROM notification_outbox WHERE channel = 'KAKAO' AND status = 'SENT'"))
                 .isEqualTo(1);
 
