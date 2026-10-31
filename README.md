@@ -285,6 +285,8 @@ SSH 터널(관리) ──────┴→ 127.0.0.1:8080 → ml-nginx 172.31.2
 
 Google Drive 사본으로 되돌리는 절차다. 출시 전에 로컬 Docker MySQL로 한 번, 그 뒤로는 달마다 해 본다.
 
+Windows PC 에 rclone·age 가 없으면 Drive 웹에서 `ml-<날짜>.sql.gz.age`를 내려받고 `deploy/restore-test.ps1 -AgeFile <파일> -KeyFile <꺼낸 개인키>`로 아래 2·3·5번을 한 번에 한다(Docker 만 있으면 된다. age 는 컨테이너 안에서 돌고 키는 읽기 전용으로 붙인다. 끝나면 임시 컨테이너와 평문 덤프를 지운다. 키 파일은 직접 지운다).
+
 1. 받기: 개인키가 있는 PC에서 `rclone copy gdrive:musicletter-backup/ml-<날짜>.sql.gz.age .`(또는 Drive 웹에서 내려받기).
 2. 복호화: `age -d -i musicletter-backup.key -o ml-<날짜>.sql.gz ml-<날짜>.sql.gz.age`. 개인키는 비밀번호 관리자에서 잠시 파일로 꺼냈다가, 끝나면 지운다.
 3. 시험 복원(로컬): `docker run -d --name ml-restore -e MYSQL_ROOT_PASSWORD=<임시> -e MYSQL_DATABASE=musicletter mysql:8.4` → `gunzip -c ml-<날짜>.sql.gz | docker exec -i ml-restore mysql -uroot -p<임시> musicletter`.
