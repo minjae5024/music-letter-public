@@ -121,16 +121,26 @@ p { margin: 0; }
 .site-foot .link-button { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
 .site-foot .link-button:hover { color: var(--text); }
 
-/* 방문 통계 동의(화면 아래). 보내기 화면의 고정 버튼(z 30)보다 위에 둔다. 동의와 거부는 같은 모양이다. */
-.consent-bar { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); left: 16px; z-index: 40; display: flex; justify-content: center; pointer-events: none; }
-.consent-inner { width: 100%; max-width: 560px; max-height: calc(100dvh - 32px); overflow: auto; padding: 16px 18px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface-2); box-shadow: var(--shadow); pointer-events: auto; }
-.consent-title { font-weight: 600; }
-.consent-inner .small { margin-top: 4px; line-height: 1.55; }
-.consent-more { margin-top: 8px; color: var(--muted); font-size: 13px; line-height: 1.55; }
-.consent-more summary { min-height: 32px; display: inline-flex; align-items: center; cursor: pointer; }
+/* 방문 통계 동의: 국내 사이트형 하단 띠. 화면 끝까지 붙는 한 줄(휴대폰은 두 줄)이고, 보내기 화면의 고정 버튼(z 30)보다 위에 둔다.
+   동의와 거부는 같은 모양·크기다. 자세히 보기는 띠 안에서 위로 펼친다. */
+.consent-bar { position: fixed; right: 0; bottom: 0; left: 0; z-index: 40; border-top: 1px solid var(--line-2); background: rgba(46, 52, 61, 0.97); box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.35); }
+.consent-inner { max-width: 960px; max-height: 70dvh; margin: 0 auto; overflow: auto; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+.consent-main { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
+.consent-text { flex: 1 1 320px; color: var(--text); font-size: 14px; line-height: 1.55; }
+.consent-state { color: var(--muted); }
+.consent-toggle { display: inline-flex; align-items: center; gap: 2px; min-height: 32px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.consent-toggle:hover { color: var(--text); }
+.consent-toggle svg { transition: transform 0.15s; }
+.consent-toggle svg.is-open { transform: rotate(180deg); }
+.consent-actions { display: grid; flex: none; grid-template-columns: repeat(2, minmax(84px, 1fr)); gap: 8px; }
+.consent-more { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; line-height: 1.6; }
+.consent-more-title { color: var(--text); font-weight: 600; }
 .consent-more ul { margin: 4px 0 6px; padding-left: 18px; }
+.consent-more li + li { margin-top: 2px; }
 .consent-more a { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
-.consent-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+@media (max-width: 560px) {
+  .consent-actions { width: 100%; }
+}
 
 /* 버튼 */
 .btn {
@@ -191,6 +201,25 @@ p { margin: 0; }
 .check input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent); }
 .check .sub { display: block; color: var(--muted); font-size: 13px; }
 .req { margin-left: 4px; color: var(--muted); font-size: 13px; font-weight: 400; }
+
+/* 가입 동의: 국내 서비스형 전체 동의 + 항목 목록. 항목마다 [필수]/[선택] 표시와 오른쪽 보기·내용 펼치기. */
+.agree { padding: 6px 0 2px; }
+.agree-all { align-items: center; padding: 14px 16px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--surface); font-size: 16px; font-weight: 700; }
+.agree-all input { width: 20px; height: 20px; margin: 0; }
+.agree-all .sub { margin-top: 2px; font-weight: 400; }
+.agree-list { margin: 14px 0 0; padding: 0 4px 0 16px; list-style: none; }
+.agree-item + .agree-item { margin-top: 12px; }
+.agree-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.agree-row .check { flex: 1; font-size: 15px; }
+.agree-tag { margin-right: 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.agree-tag.is-required { color: var(--accent-2); }
+.agree-more { display: inline-flex; flex: none; align-items: center; gap: 2px; min-height: 32px; margin-top: -5px; padding: 0 2px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.agree-more:hover { color: var(--text); text-decoration: none; }
+.agree-more svg { transition: transform 0.15s; }
+.agree-more svg.is-open { transform: rotate(180deg); }
+.agree-detail { margin: 8px 0 0 28px; }
+.agree-foot { margin-top: 16px; padding-left: 16px; }
+.agree-foot a { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: rgba(27, 32, 38, 0.5); }
 .seg button { padding: 9px 8px; border: 0; border-radius: 4px; background: none; color: var(--muted); font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color 0.15s, color 0.15s; }
 .seg button.on { background: var(--accent-soft); color: var(--accent); }
