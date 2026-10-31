@@ -205,6 +205,15 @@ class ObservabilityFilesTest {
                 "/api/dashboards/db", "dashboards/musicletter.json", "alerts/musicletter.yaml");
     }
 
+    /** 운영 로그를 Grafana Cloud 로 보내는 동안은 처리방침 5절 위탁·국외 이전 표에 Grafana Labs 가 있어야 한다. */
+    @Test
+    void 로그를_밖으로_보내면_처리방침_위탁_표에_Grafana_Labs_가_있다() throws IOException {
+        if (read(ALLOY).contains("loki.write")) {
+            String policy = Files.readString(Path.of("frontend", "src", "pages", "Policy.tsx"), StandardCharsets.UTF_8);
+            assertThat(policy).contains("Raintank, Inc.(Grafana Labs)").contains("privacy@grafana.com");
+        }
+    }
+
     @Test
     void Alloy_설정이_관리_포트_로그_경로_유닛_비밀값_이름을_앱과_같게_쓴다() throws IOException {
         Properties app = appYaml();

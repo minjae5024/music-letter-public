@@ -5,6 +5,8 @@ import { useSession } from './Session'
 import { useToast } from './Toast'
 import { Sky } from './Artwork'
 import Head from './Head'
+import AnalyticsConsent from './AnalyticsConsent'
+import { openConsent } from '../analytics'
 import { api } from '../api'
 import { errorText, noticeText } from '../notices'
 
@@ -104,10 +106,16 @@ export default function Layout() {
                 후원
               </a>
             )}
+            {session?.site.gaId && !isAdmin && (
+              <button type="button" className="link-button" onClick={openConsent}>
+                방문 통계 설정
+              </button>
+            )}
             {session?.site.contactEmail && <a href={`mailto:${session.site.contactEmail}`}>{session.site.contactEmail}</a>}
           </nav>
         </div>
       </footer>
+      <AnalyticsConsent />
     </div>
   )
 }

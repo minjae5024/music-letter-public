@@ -118,6 +118,19 @@ p { margin: 0; }
 .site-foot nav { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .site-foot a { color: var(--muted); }
 .site-foot a:hover { color: var(--text); text-decoration: none; }
+.site-foot .link-button { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.site-foot .link-button:hover { color: var(--text); }
+
+/* 방문 통계 동의(화면 아래). 보내기 화면의 고정 버튼(z 30)보다 위에 둔다. 동의와 거부는 같은 모양이다. */
+.consent-bar { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); left: 16px; z-index: 40; display: flex; justify-content: center; pointer-events: none; }
+.consent-inner { width: 100%; max-width: 560px; max-height: calc(100dvh - 32px); overflow: auto; padding: 16px 18px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface-2); box-shadow: var(--shadow); pointer-events: auto; }
+.consent-title { font-weight: 600; }
+.consent-inner .small { margin-top: 4px; line-height: 1.55; }
+.consent-more { margin-top: 8px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.consent-more summary { min-height: 32px; display: inline-flex; align-items: center; cursor: pointer; }
+.consent-more ul { margin: 4px 0 6px; padding-left: 18px; }
+.consent-more a { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+.consent-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 
 /* 버튼 */
 .btn {
