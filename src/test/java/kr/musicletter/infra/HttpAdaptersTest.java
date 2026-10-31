@@ -16,7 +16,6 @@ import kr.musicletter.infra.discord.HttpDiscordTransport;
 import kr.musicletter.infra.kakao.HttpKakaoApi;
 import kr.musicletter.infra.kakao.KakaoApi;
 import kr.musicletter.infra.youtube.HttpYoutubeApi;
-import kr.musicletter.infra.youtube.OembedClient;
 import kr.musicletter.infra.youtube.VideoInfo;
 import kr.musicletter.infra.youtube.YoutubeApi;
 import org.hamcrest.Matchers;
@@ -79,7 +78,7 @@ class HttpAdaptersTest {
         }
 
         @Test
-        void 영상_상세에서_길이_임베드_연령_제한을_읽는다() {
+        void 영상_상세에서_길이_임베드_연령_제한_어린이용을_읽는다() {
             server.expect(requestTo(Matchers.startsWith("https://www.googleapis.com/youtube/v3/videos?")))
                     .andExpect(decodedQueryContains("id=abcdefghijk,agerestrict,notembeddab,privatevide"))
                     .andExpect(decodedQueryContains("part=snippet,contentDetails,status"))
@@ -92,7 +91,7 @@ class HttpAdaptersTest {
                                "contentDetails":{"duration":"PT1H2M3S","contentRating":{"ytRating":"ytAgeRestricted"}},
                                "status":{"embeddable":true,"privacyStatus":"public"}},
                               {"id":"notembeddab","snippet":{"title":"N","channelTitle":"C","liveBroadcastContent":"none","thumbnails":{}},
-                               "contentDetails":{"duration":"P0D"},"status":{"embeddable":false,"privacyStatus":"public"}},
+                               "contentDetails":{"duration":"P0D"},"status":{"embeddable":false,"privacyStatus":"public","madeForKids":true}},
                               {"id":"privatevide","snippet":{"title":"P","channelTitle":"C","liveBroadcastContent":"upcoming","thumbnails":{}},
                                "contentDetails":{"duration":"PT0S"},"status":{"embeddable":true,"privacyStatus":"private"}}
                             ]}""", MediaType.APPLICATION_JSON));
@@ -109,6 +108,9 @@ class HttpAdaptersTest {
             assertThat(v.get(2).rejectionCode()).isEqualTo(VideoInfo.REJECT_NOT_EMBEDDABLE);
             assertThat(v.get(3).rejectionCode()).isEqualTo(VideoInfo.REJECT_NOT_EMBEDDABLE);
             assertThat(v.get(3).live()).isTrue();
+            // status.madeForKids 를 읽는다(없으면 false). 받은 시각은 YoutubeCatalog 가 붙인다.
+            assertThat(v).extracting(VideoInfo::madeForKids).containsExactly(false, false, true, false);
+            assertThat(v.get(0).fetchedAt()).isNull();
             assertThat(api.videos(List.of())).isEmpty();
         }
 
@@ -127,36 +129,6 @@ class HttpAdaptersTest {
             assertThatThrownBy(() -> api.videos(List.of("abcdefghijk")))
                     .isInstanceOf(YoutubeApi.UpstreamException.class)
                     .hasMessageNotContaining("test-key");
-        }
-    }
-
-    @Nested
-    class OEmbed {
-
-        private final RestClient.Builder builder = RestClient.builder().baseUrl("https://www.youtube.com/oembed");
-        private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-        private final OembedClient client = new OembedClient(builder.build());
-
-        @Test
-        void 응답_코드로_임베드_가능_여부와_존재를_판단한다() {
-            server.expect(requestTo(Matchers.startsWith("https://www.youtube.com/oembed?")))
-                    .andExpect(decodedQueryContains("url=https://www.youtube.com/watch?v=abcdefghijk"))
-                    .andRespond(withSuccess("{\"title\":\"제목\",\"author_name\":\"가수\",\"thumbnail_url\":\"https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg\"}",
-                            MediaType.APPLICATION_JSON));
-            server.expect(requestTo(Matchers.startsWith("https://www.youtube.com/oembed?")))
-                    .andRespond(withStatus(HttpStatus.UNAUTHORIZED));
-            server.expect(requestTo(Matchers.startsWith("https://www.youtube.com/oembed?")))
-                    .andRespond(withStatus(HttpStatus.NOT_FOUND));
-            server.expect(requestTo(Matchers.startsWith("https://www.youtube.com/oembed?")))
-                    .andRespond(withStatus(HttpStatus.BAD_GATEWAY));
-
-            VideoInfo ok = client.fetch("abcdefghijk").orElseThrow();
-            assertThat(ok.title()).isEqualTo("제목");
-            assertThat(ok.channel()).isEqualTo("가수");
-            assertThat(ok.embeddable()).isTrue();
-            assertThat(client.fetch("blockedvide").orElseThrow().rejectionCode()).isEqualTo(VideoInfo.REJECT_NOT_EMBEDDABLE);
-            assertThat(client.fetch("missingvide")).isEmpty();
-            assertThatThrownBy(() -> client.fetch("brokenvideo")).isInstanceOf(YoutubeApi.UpstreamException.class);
         }
     }
 

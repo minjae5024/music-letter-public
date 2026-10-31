@@ -737,19 +737,58 @@ class WebIntegrationTest extends IntegrationTest {
 
     @Test
     void 검색_API와_링크_확인_API() throws Exception {
-        mvc.perform(get("/api/yt/search").param("q", "밤 산책"))
+        MusicBox box = fixtures.box(fixtures.member("owner"), "검색 박스");
+        MvcResult page = mvc.perform(get("/api/boxes/" + box.getSlug()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.searchToken").isNotEmpty())
+                .andReturn();
+        Cookie sid = page.getResponse().getCookie("ml_sid");
+        String token = com.jayway.jsonpath.JsonPath.read(page.getResponse().getContentAsString(), "$.searchToken");
+
+        mvc.perform(get("/api/yt/search").param("q", "밤 산책").param("t", token).cookie(sid))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ok"))
                 .andExpect(jsonPath("$.items[0].videoId").value("dQw4w9WgXcQ"))
                 .andExpect(jsonPath("$.items[0].duration").value("3:33"));
-        mvc.perform(get("/api/yt/search").param("q", "a")).andExpect(status().isBadRequest());
-        mvc.perform(post("/api/yt/resolve").with(browserCsrf()).contentType("application/json")
-                        .content("{\"url\":\"https://youtu.be/9bZkp7q19f0\"}"))
+        mvc.perform(get("/api/yt/search").param("q", "a").param("t", token).cookie(sid)).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/yt/resolve").with(browserCsrf()).cookie(sid).contentType("application/json")
+                        .content("{\"url\":\"https://youtu.be/9bZkp7q19f0\",\"token\":\"" + token + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.item.title").value("샘플 곡 - 여름 드라이브"));
-        mvc.perform(post("/api/yt/resolve").with(browserCsrf()).contentType("application/json")
-                        .content("{\"url\":\"https://youtu.be/hTWKbfoikeg\"}"))
+        mvc.perform(post("/api/yt/resolve").with(browserCsrf()).cookie(sid).contentType("application/json")
+                        .content("{\"url\":\"https://youtu.be/hTWKbfoikeg\",\"token\":\"" + token + "\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("NOT_EMBEDDABLE"));
+        // 어린이용(MFK) 영상은 보낼 수 없다.
+        mvc.perform(post("/api/yt/resolve").with(browserCsrf()).cookie(sid).contentType("application/json")
+                        .content("{\"url\":\"https://youtu.be/KidsSample1\",\"token\":\"" + token + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MADE_FOR_KIDS"));
+    }
+
+    /** 검색·링크 확인은 보내기 화면이 이 브라우저에 준 토큰이 있어야 한다(열린 박스 없이 YouTube 데이터를 꺼내 가지 못하게). */
+    @Test
+    void 검색_API는_보내기_화면의_토큰과_같은_브라우저에서만_받는다() throws Exception {
+        MusicBox box = fixtures.box(fixtures.member("owner"), "검색 박스");
+        MvcResult page = mvc.perform(get("/api/boxes/" + box.getSlug())).andReturn();
+        Cookie sid = page.getResponse().getCookie("ml_sid");
+        String token = com.jayway.jsonpath.JsonPath.read(page.getResponse().getContentAsString(), "$.searchToken");
+        Cookie other = mvc.perform(get("/api/boxes/" + box.getSlug())).andReturn().getResponse().getCookie("ml_sid");
+
+        mvc.perform(get("/api/yt/search").param("q", "밤 산책"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("SEND_PAGE_EXPIRED"));
+        mvc.perform(get("/api/yt/search").param("q", "밤 산책").cookie(sid)).andExpect(status().isForbidden());
+        // 다른 브라우저(쿠키)에서 토큰만 가져다 쓸 수 없다.
+        mvc.perform(get("/api/yt/search").param("q", "밤 산책").param("t", token).cookie(other)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/yt/search").param("q", "밤 산책").param("t", token + "x").cookie(sid)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/yt/resolve").with(browserCsrf()).cookie(sid).contentType("application/json")
+                        .content("{\"url\":\"https://youtu.be/9bZkp7q19f0\"}"))
+                .andExpect(status().isForbidden());
+        // 6시간이 지나면 보내기 화면을 다시 열어야 한다.
+        clock.advance(java.time.Duration.ofHours(7));
+        mvc.perform(get("/api/yt/search").param("q", "밤 산책").param("t", token).cookie(sid))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value(kr.musicletter.web.support.YoutubeAccess.EXPIRED_MESSAGE));
     }
 }

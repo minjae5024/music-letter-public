@@ -32,6 +32,11 @@ public class Letter {
     /** 유튜브 비인가 데이터 30일 규칙보다 앞서 갱신·대체하는 기준. */
     public static final Duration SNAPSHOT_STALE_AFTER = Duration.ofDays(25);
     public static final Duration SNAPSHOT_EXPIRES_AFTER = Duration.ofDays(30);
+    /**
+     * 이 시간 안에 다시 받지 못한 영상 정보는 영상 ID까지 지운다(SnapshotRefreshService, 매일 한 번). 잡이 하루 한 번 돌아
+     * 하루 늦게 지워질 수 있으므로 30일보다 하루 앞에서 자른다.
+     */
+    public static final Duration SNAPSHOT_PURGE_AFTER = Duration.ofDays(29);
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -270,6 +275,7 @@ public class Letter {
         return false;
     }
 
+    /** 영상 정보를 넣는다. 받은 시각은 YouTube API 에서 받은 때(캐시 값이면 처음 받은 때), 모르면 now. */
     public void applySnapshot(VideoSnapshot video, Instant now) {
         this.videoTitle = video.title();
         this.channelTitle = video.channel();
@@ -277,12 +283,12 @@ public class Letter {
         this.thumbnailLargeUrl = video.thumbnailLargeUrl();
         this.durationSeconds = video.durationSeconds();
         this.embeddable = video.embeddable();
-        this.snapshotFetchedAt = now;
+        this.snapshotFetchedAt = video.fetchedAt() != null ? video.fetchedAt() : now;
     }
 
     /**
      * 갱신 때 영상을 찾지 못함(삭제·비공개). 갱신하지 못한 제목·채널·썸네일은 30일 규칙에 따라 지우고
-     * 재생할 수 없는 영상으로 둔다. 화면은 "YouTube 영상"과 기본 썸네일로 대신한다.
+     * 재생할 수 없는 영상으로 둔다. 받은 시각은 그대로 두어, 영상이 돌아오지 않으면 그 시각부터 30일 안에 영상 ID까지 지운다.
      */
     public void markUnavailable(Instant now) {
         this.embeddable = Boolean.FALSE;
@@ -291,12 +297,16 @@ public class Letter {
         this.thumbnailUrl = null;
         this.thumbnailLargeUrl = null;
         this.durationSeconds = null;
-        this.snapshotFetchedAt = now;
     }
 
     /** 검색·링크로 고른 유튜브 영상이 있는 편지인가(직접 적은 편지는 false). */
     public boolean hasVideo() {
         return videoId != null;
+    }
+
+    /** 유튜브 영상으로 보냈지만 30일 규칙으로 영상 ID까지 지운 편지(노래 정보가 남아 있지 않다). */
+    public boolean videoExpired() {
+        return videoId == null && source != null && source != LetterSource.TEXT;
     }
 
     /** 30일이 지난 스냅샷은 제목·썸네일을 쓰지 않는다(유튜브 정책). 영상이 없는 편지는 늘 false. */
@@ -321,10 +331,13 @@ public class Letter {
         return thumbnailUrl != null ? thumbnailUrl : "https://i.ytimg.com/vi/" + videoId + "/mqdefault.jpg";
     }
 
-    /** 영상 편지는 영상 주소, 직접 적은 편지는 "가수 제목"으로 찾는 유튜브 검색 주소. */
+    /** 영상 편지는 영상 주소, 직접 적은 편지는 "가수 제목"으로 찾는 유튜브 검색 주소. 영상 정보를 지운 편지는 null. */
     public String youtubeUrl() {
         if (hasVideo()) {
             return "https://www.youtube.com/watch?v=" + videoId;
+        }
+        if (videoExpired()) {
+            return null;
         }
         String q = (songArtist == null ? "" : songArtist + " ") + (songTitle == null ? "" : songTitle);
         return "https://www.youtube.com/results?search_query="

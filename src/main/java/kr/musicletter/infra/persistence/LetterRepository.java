@@ -75,11 +75,14 @@ public interface LetterRepository extends JpaRepository<Letter, Long> {
     List<Letter> findBySenderInBoxes(@Param("boxIds") Collection<Long> boxIds, @Param("hash") String hash,
                                      @Param("statuses") Collection<LetterStatus> statuses);
 
-    /** 영상 편지 중 정보가 오래된 것(직접 적은 노래는 유튜브 데이터가 없어 대상이 아니다). */
+    /**
+     * 영상 편지 중 정보가 오래된 것(직접 적은 노래는 유튜브 데이터가 없어 대상이 아니다). id 순서로 afterId 다음부터 읽는다:
+     * 영상을 찾지 못한 편지는 받은 시각을 바꾸지 않으므로, 한 번 실행 안에서 같은 편지를 다시 읽지 않게 id 로 넘어간다.
+     */
     @Query("select l from Letter l where l.status <> :deleted and l.videoId is not null "
-            + "and (l.snapshotFetchedAt is null or l.snapshotFetchedAt < :cutoff) order by l.snapshotFetchedAt asc")
+            + "and (l.snapshotFetchedAt is null or l.snapshotFetchedAt < :cutoff) and l.id > :afterId order by l.id asc")
     List<Letter> findStaleSnapshots(@Param("cutoff") Instant cutoff, @Param("deleted") LetterStatus deleted,
-                                    Pageable pageable);
+                                    @Param("afterId") long afterId, Pageable pageable);
 
     /**
      * 영상 정보 갱신(30일 규칙). 영상 정보 칸만 바꾸는 UPDATE 라 그사이 바뀐 상태·메시지를 덮어쓰지 않고,
@@ -94,13 +97,27 @@ public interface LetterRepository extends JpaRepository<Letter, Long> {
                         @Param("duration") Integer durationSeconds, @Param("embeddable") Boolean embeddable,
                         @Param("now") Instant now, @Param("deleted") LetterStatus deleted);
 
-    /** 갱신 때 영상을 찾지 못함(Letter.markUnavailable 과 같은 칸). 지운 편지에는 쓰지 않는다. */
+    /**
+     * 갱신 때 영상을 찾지 못함(Letter.markUnavailable 과 같은 칸). 지운 편지에는 쓰지 않는다. 받은 시각은 그대로 두어
+     * 영상이 돌아오지 않으면 마지막으로 받은 때부터 30일 안에 purgeVideoData 가 영상 ID까지 지운다.
+     */
     @Modifying
     @Query("update Letter l set l.embeddable = false, l.videoTitle = null, l.channelTitle = null, "
-            + "l.thumbnailUrl = null, l.thumbnailLargeUrl = null, l.durationSeconds = null, l.snapshotFetchedAt = :now "
+            + "l.thumbnailUrl = null, l.thumbnailLargeUrl = null, l.durationSeconds = null "
             + "where l.id = :id and l.status <> :deleted")
-    int markSnapshotUnavailable(@Param("id") Long id, @Param("now") Instant now,
-                                @Param("deleted") LetterStatus deleted);
+    int markSnapshotUnavailable(@Param("id") Long id, @Param("deleted") LetterStatus deleted);
+
+    /** 30일 규칙: cutoff 전에 받은 뒤 다시 받지 못한 영상 정보가 남은 편지(지운 편지 포함). */
+    @Query("select l from Letter l where l.videoId is not null "
+            + "and (l.snapshotFetchedAt is null or l.snapshotFetchedAt < :cutoff) order by l.id asc")
+    List<Letter> findVideoDataToPurge(@Param("cutoff") Instant cutoff, Pageable pageable);
+
+    /** 영상 ID와 영상 정보를 모두 지운다. 편지는 "영상 정보를 지운 편지"(Letter.videoExpired)로 남는다. */
+    @Modifying
+    @Query("update Letter l set l.videoId = null, l.videoTitle = null, l.channelTitle = null, l.thumbnailUrl = null, "
+            + "l.thumbnailLargeUrl = null, l.durationSeconds = null, l.embeddable = null, l.snapshotFetchedAt = null "
+            + "where l.id in :ids")
+    int purgeVideoData(@Param("ids") Collection<Long> ids);
 
     /**
      * 탈퇴: 박스들의 편지를 한 번에 지운다(Letter.delete 와 같은 칸을 비운다). UPDATE 는 현재 값을 읽으므로

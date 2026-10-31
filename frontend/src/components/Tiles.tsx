@@ -1,6 +1,7 @@
 import { Music2 } from 'lucide-react'
 import type { Tile } from '../types'
 import { Stamp } from './Artwork'
+import { YoutubeIcon } from './YoutubeIcon'
 
 type Props = { tiles: Tile[]; owner?: boolean; onOpen: (tile: Tile) => void }
 
@@ -52,7 +53,13 @@ export function TileCard({ tile, owner, onOpen }: { tile: Tile; owner?: boolean;
         <Stamp />
       </TileArt>
       <span className="tile-title">{tile.title}</span>
-      {tile.artist && <span className="tile-sub">{tile.artist}</span>}
+      {/* 유튜브 썸네일·제목을 보여 주는 타일에는 출처로 YouTube 아이콘을 둔다(직접 적은 노래에는 없다). */}
+      {(tile.artist || tile.thumb) && (
+        <span className="tile-sub">
+          {tile.thumb && <YoutubeIcon height={13} title="YouTube" />}
+          {tile.artist}
+        </span>
+      )}
       <span className="tile-from">
         from. <b>{tile.from}</b>
         {tile.nicknamed && <span className="tag">(별명)</span>}

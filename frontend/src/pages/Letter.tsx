@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ExternalLink, Flag, Share2 } from 'lucide-react'
+import { Flag, Share2 } from 'lucide-react'
 import { api, ApiError, COPY_FAILED, shareOrCopy } from '../api'
 import type { PublicLetter } from '../types'
 import { Back, Spinner } from '../components/Ui'
@@ -12,6 +12,7 @@ import { useToast } from '../components/Toast'
 import { useSession } from '../components/Session'
 import { letterPath, loginHref } from '../loginNext'
 import ErrorPage from './ErrorPage'
+import { YoutubeIcon } from '../components/YoutubeIcon'
 
 export default function Letter() {
   const { slug = '', publicId = '' } = useParams()
@@ -101,10 +102,12 @@ export default function Letter() {
             <Share2 size={14} />
             공유
           </button>
-          <a className="btn btn-sm btn-ghost" href={tile.yt} target="_blank" rel="noopener">
-            <ExternalLink size={14} />
-            {tile.ytLabel}
-          </a>
+          {tile.yt && (
+            <a className="btn btn-sm btn-ghost" href={tile.yt} target="_blank" rel="noopener">
+              <YoutubeIcon height={14} />
+              {tile.ytLabel}
+            </a>
+          )}
           <button type="button" className="btn btn-sm btn-ghost" style={{ marginLeft: 'auto' }} onClick={openReport}>
             <Flag size={14} />
             신고

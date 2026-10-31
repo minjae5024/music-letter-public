@@ -21,7 +21,6 @@ import kr.musicletter.infra.crypto.Hashing;
 import kr.musicletter.infra.discord.DiscordNotifier;
 import kr.musicletter.infra.redis.RedisCounters;
 import kr.musicletter.infra.redis.YoutubeQuota;
-import kr.musicletter.infra.youtube.OembedClient;
 import kr.musicletter.infra.youtube.VideoInfo;
 import kr.musicletter.infra.youtube.YoutubeApi;
 import kr.musicletter.infra.youtube.YoutubeUrlParser;
@@ -35,8 +34,10 @@ import tools.jackson.core.type.TypeReference;
  * 유튜브 검색·영상 확인 + 캐시 + 쿼터 게이트.
  * <ul>
  *   <li>검색: 캐시(7일) → 당일 비활성 플래그 → 자체 한도(기본 95회) → search.list → videos.list로 임베드·연령·라이브 걸러냄</li>
- *   <li>영상 확인: 캐시 → videos.list(유닛 예산 안) → oEmbed 대체</li>
+ *   <li>영상 확인: 캐시 → videos.list(유닛 예산 안). 유닛이 없거나 API 가 실패하면 확인하지 않고 직접 적기로 안내한다</li>
  * </ul>
+ * oEmbed 같은 문서에 없는 경로로 대신 확인하지 않는다(YouTube API 정책 III.D.7, 쿼터 확장 감사). videos.list 로 받은 값에는
+ * 받은 시각(fetchedAt)을 붙여 캐시하므로, 캐시에서 꺼내 보낸 편지도 실제 조회 시각부터 30일 규칙을 센다.
  * 쿼터 확장이 승인되면 ML_YT_SEARCH_DAILY_LIMIT 만 올리면 된다.
  */
 @Service
@@ -47,9 +48,9 @@ public class YoutubeCatalog {
     private static final TypeReference<List<VideoInfo>> LIST_TYPE = new TypeReference<>() {
     };
     public static final String UNAVAILABLE_MESSAGE = "오늘은 검색을 쓸 수 없어요. 노래를 직접 적거나 링크를 붙여 넣어 주세요.";
+    public static final String RESOLVE_UNAVAILABLE_MESSAGE = "오늘은 유튜브 영상을 확인할 수 없어요. 노래를 직접 적어 주세요.";
 
     private final YoutubeApi api;
-    private final OembedClient oembed;
     private final RedisCounters counters;
     private final YoutubeQuota quota;
     private final DiscordNotifier discord;
@@ -58,11 +59,10 @@ public class YoutubeCatalog {
     private final Clock clock;
     private final MusicLetterProperties.Youtube props;
 
-    public YoutubeCatalog(YoutubeApi api, OembedClient oembed, RedisCounters counters, YoutubeQuota quota,
+    public YoutubeCatalog(YoutubeApi api, RedisCounters counters, YoutubeQuota quota,
                           DiscordNotifier discord, MlMetrics metrics, EventRecorder events, Clock clock,
                           MusicLetterProperties props) {
         this.api = api;
-        this.oembed = oembed;
         this.counters = counters;
         this.quota = quota;
         this.discord = discord;
@@ -163,7 +163,8 @@ public class YoutubeCatalog {
             return snippets;
         }
         Map<String, VideoInfo> byId = new LinkedHashMap<>();
-        for (VideoInfo d : details) {
+        for (VideoInfo raw : details) {
+            VideoInfo d = raw.withFetchedAt(now);
             byId.put(d.videoId(), d);
             writeCache("ml:yt:v:" + d.videoId(), d);
         }
@@ -187,36 +188,33 @@ public class YoutubeCatalog {
         if (!YoutubeUrlParser.isVideoId(videoId)) {
             throw Exceptions.badRequest("INVALID_URL", "영상을 다시 골라 주세요.");
         }
-        Optional<VideoInfo> cached = readCache("ml:yt:v:" + videoId, VideoInfo.class);
+        // 받은 시각이 없는 캐시(이 판 이전에 넣은 값)는 쓰지 않고 다시 받는다.
+        Optional<VideoInfo> cached = readCache("ml:yt:v:" + videoId, VideoInfo.class).filter(v -> v.fetchedAt() != null);
         if (cached.isPresent()) {
             return cached.get();
         }
         Instant now = clock.instant();
-        if (tryUnits(now, 1)) {
-            try {
-                List<VideoInfo> found = metrics.external("youtube_videos", () -> api.videos(List.of(videoId)));
-                if (!found.isEmpty()) {
-                    VideoInfo v = found.get(0);
-                    writeCache("ml:yt:v:" + videoId, v);
-                    return v;
-                }
-                // 가짜 API·삭제된 영상: oEmbed로 한 번 더 확인한다.
-            } catch (RuntimeException e) {
-                log.warn("youtube videos failed, falling back to oEmbed: {}", e.getClass().getSimpleName());
-            }
+        if (!tryUnits(now, 1)) {
+            throw new UserFacingException(HttpStatus.SERVICE_UNAVAILABLE, "YT_UNAVAILABLE", RESOLVE_UNAVAILABLE_MESSAGE);
         }
-        Optional<VideoInfo> fromOembed = readCache("ml:yt:oe:" + videoId, VideoInfo.class);
-        if (fromOembed.isEmpty()) {
-            try {
-                fromOembed = metrics.external("oembed", () -> oembed.fetch(videoId));
-            } catch (RuntimeException e) {
-                throw new UserFacingException(HttpStatus.BAD_GATEWAY, "UPSTREAM",
-                        "지금 유튜브 확인이 안 돼요. 잠시 뒤에 다시 시도해 주세요.");
-            }
-            fromOembed.ifPresent(v -> writeCache("ml:yt:oe:" + videoId, v));
+        List<VideoInfo> found;
+        try {
+            found = metrics.external("youtube_videos", () -> api.videos(List.of(videoId)));
+        } catch (YoutubeApi.QuotaExceededException e) {
+            discord.alert("yt-quota-exceeded", "유튜브 videos.list 쿼터가 구글 쪽에서 소진됐어요(403 quotaExceeded).");
+            throw new UserFacingException(HttpStatus.SERVICE_UNAVAILABLE, "YT_UNAVAILABLE", RESOLVE_UNAVAILABLE_MESSAGE);
+        } catch (RuntimeException e) {
+            log.warn("youtube videos failed: {}", e.getClass().getSimpleName());
+            throw new UserFacingException(HttpStatus.BAD_GATEWAY, "UPSTREAM",
+                    "지금 유튜브 확인이 안 돼요. 잠시 뒤에 다시 시도하거나 노래를 직접 적어 주세요.");
         }
-        return fromOembed.orElseThrow(() -> Exceptions.badRequest("NOT_FOUND",
-                "영상을 찾지 못했어요. 링크를 다시 확인해 주세요."));
+        if (found.isEmpty()) {
+            // 지워졌거나 비공개인 영상, 잘못 적은 ID.
+            throw Exceptions.badRequest("NOT_FOUND", "영상을 찾지 못했어요. 링크를 다시 확인해 주세요.");
+        }
+        VideoInfo v = found.get(0).withFetchedAt(now);
+        writeCache("ml:yt:v:" + videoId, v);
+        return v;
     }
 
     /** 보낼 수 없는 영상이면 사유와 함께 막는다. */
@@ -229,6 +227,7 @@ public class YoutubeCatalog {
             case VideoInfo.REJECT_NOT_EMBEDDABLE -> "이 영상은 다른 곳에서 재생할 수 없게 막혀 있어요. 다른 영상을 골라 주세요.";
             case VideoInfo.REJECT_AGE_RESTRICTED -> "연령 제한 영상은 보낼 수 없어요.";
             case VideoInfo.REJECT_LIVE -> "라이브 방송은 보낼 수 없어요. 노래 영상을 골라 주세요.";
+            case VideoInfo.REJECT_MADE_FOR_KIDS -> "어린이용으로 지정된 영상은 보낼 수 없어요. 다른 영상을 골라 주세요.";
             default -> "이 영상은 보낼 수 없어요.";
         });
     }

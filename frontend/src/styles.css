@@ -262,12 +262,23 @@ p { margin: 0; }
 .player-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 200px; overflow: hidden; border-radius: 8px; background: #000; }
 .player-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .player-frame .cover { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: var(--bg-deep); cursor: pointer; }
-.player-frame .cover img { width: 100%; height: 100%; object-fit: cover; opacity: 0.85; }
+/* 썸네일은 바꾸지 않는다(YouTube 정책): 흐리게 하지 않고, 4:3 썸네일의 검은 띠도 자르지 않고 그대로 보여 준다. */
+.player-frame .cover img { width: 100%; height: 100%; object-fit: contain; }
 .player-frame .cover .play { position: absolute; left: 50%; top: 50%; display: grid; place-items: center; width: 60px; height: 60px; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 50%; background: rgba(255, 255, 255, 0.14); color: #fff; transform: translate(-50%, -50%); backdrop-filter: blur(4px); transition: transform 0.15s; }
 .player-frame .cover:hover .play { transform: translate(-50%, -50%) scale(1.06); }
 .yt-credit { margin-top: 8px; color: var(--faint); font-size: 13px; }
+.yt-credit + .yt-credit { margin-top: 2px; font-size: 12px; }
 .yt-credit a { color: var(--muted); }
 .yt-credit a:hover { color: var(--text); }
+.yt-icon { flex: none; display: inline-block; vertical-align: -3px; }
+.yt-link, .yt-attr a { display: inline-flex; align-items: center; gap: 6px; }
+.yt-attr { margin-top: 2px; }
+.yt-attr a { min-height: 32px; color: var(--muted); font-size: 13px; }
+.yt-attr a:hover { color: var(--text); }
+.yt-attr .help { margin-top: 0; }
+.yt-terms a, .fine li a { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+.tile-sub .yt-icon { margin-right: 5px; vertical-align: -2px; }
+.btn .yt-icon { vertical-align: 0; }
 .quote { position: relative; padding: 18px 20px 18px 22px; border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; background: rgba(27, 32, 38, 0.6); font-size: 16px; line-height: 1.8; white-space: pre-line; }
 .from { color: var(--accent-2); font-size: 13.5px; }
 .from b { font-weight: 500; }

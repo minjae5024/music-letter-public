@@ -27,6 +27,7 @@ import kr.musicletter.infra.persistence.LetterRepository;
 import kr.musicletter.web.auth.MemberPrincipal;
 import kr.musicletter.web.support.ClientIp;
 import kr.musicletter.web.support.SenderIdentityService;
+import kr.musicletter.web.support.YoutubeAccess;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -62,12 +63,15 @@ public class PublicApiController {
     private final MusicLetterProperties props;
     private final LetterViews views;
     private final LetterRepository letters;
+    private final YoutubeAccess youtubeAccess;
 
     public PublicApiController(PublicBoxService publicBoxes, SendLetterService sendService,
                                SenderNotifyService senderNotify, ReportService reports, YoutubeCatalog catalog,
                                SenderIdentityService senders, EventRecorder events, Hashing hashing, IdGenerator ids,
-                               Clock clock, MusicLetterProperties props, LetterViews views, LetterRepository letters) {
+                               Clock clock, MusicLetterProperties props, LetterViews views, LetterRepository letters,
+                               YoutubeAccess youtubeAccess) {
         this.letters = letters;
+        this.youtubeAccess = youtubeAccess;
         this.publicBoxes = publicBoxes;
         this.sendService = sendService;
         this.senderNotify = senderNotify;
@@ -97,7 +101,7 @@ public class PublicApiController {
         }
         return new Dtos.SendPage(views.box(box, me), ids.uuid(), catalog.searchAvailable(),
                 YoutubeCatalog.UNAVAILABLE_MESSAGE, !sealed && box.getPublishedCount() > 0, box.isPaused(),
-                box.isPaused() ? SendLetterService.PAUSED_MESSAGE : null);
+                box.isPaused() ? SendLetterService.PAUSED_MESSAGE : null, youtubeAccess.issue(box.getId(), sender.tokenHash()));
     }
 
     @PostMapping("/api/boxes/{slug}/letters")

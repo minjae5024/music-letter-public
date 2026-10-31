@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Copy, ExternalLink, Eye, EyeOff, Flag, Image, LockKeyhole, Settings2, Share2, Trash2 } from 'lucide-react'
+import { Copy, Eye, EyeOff, Flag, Image, LockKeyhole, Settings2, Share2, Trash2 } from 'lucide-react'
 import { api, ApiError, COPY_FAILED, copyText, shareOrCopy } from '../api'
 import type { Inbox as InboxData, Notice, Tile } from '../types'
 import { Back, Empty, Pager, Spinner } from '../components/Ui'
@@ -10,6 +10,7 @@ import ReportModal from '../components/ReportModal'
 import CardSaveModal from '../components/CardSaveModal'
 import { useToast } from '../components/Toast'
 import ErrorPage from './ErrorPage'
+import { YoutubeIcon } from '../components/YoutubeIcon'
 
 type Tab = 'all' | 'published' | 'hidden'
 
@@ -302,10 +303,12 @@ export default function Inbox() {
         actions={
           open && (
             <>
-              <a className="btn btn-sm" href={open.yt} target="_blank" rel="noopener">
-                <ExternalLink size={14} />
-                {open.ytLabel}
-              </a>
+              {open.yt && (
+                <a className="btn btn-sm" href={open.yt} target="_blank" rel="noopener">
+                  <YoutubeIcon height={14} />
+                  {open.ytLabel}
+                </a>
+              )}
               {open.status === 'RECEIVED' && !open.underReview && (
                 <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => act(`/api/me/letters/${open.id}/publish`)}>
                   <Eye size={14} />

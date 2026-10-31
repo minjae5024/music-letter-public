@@ -16,6 +16,7 @@ import kr.musicletter.infra.redis.RateLimiter;
 import kr.musicletter.infra.youtube.VideoInfo;
 import kr.musicletter.web.support.ClientIp;
 import kr.musicletter.web.support.SenderIdentityService;
+import kr.musicletter.web.support.YoutubeAccess;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -23,7 +24,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 보내기 화면의 유튜브 검색·링크 확인(JSON). IP당 분당 20회. */
+/**
+ * 보내기 화면의 유튜브 검색·링크 확인(JSON). 보내기 화면이 준 토큰(YoutubeAccess)과 같은 발신자 쿠키가 있어야 하고, IP당 분당 20회.
+ */
 @RestController
 @RequestMapping("/api/yt")
 public class YoutubeApiController {
@@ -33,20 +36,24 @@ public class YoutubeApiController {
     private final Hashing hashing;
     private final SenderIdentityService senders;
     private final EventRecorder events;
+    private final YoutubeAccess access;
     private final Clock clock;
 
     public YoutubeApiController(YoutubeCatalog catalog, RateLimiter rateLimiter, Hashing hashing,
-                                SenderIdentityService senders, EventRecorder events, Clock clock) {
+                                SenderIdentityService senders, EventRecorder events, YoutubeAccess access, Clock clock) {
         this.catalog = catalog;
         this.rateLimiter = rateLimiter;
         this.hashing = hashing;
         this.senders = senders;
         this.events = events;
+        this.access = access;
         this.clock = clock;
     }
 
     @GetMapping("/search")
-    public Map<String, Object> search(@RequestParam("q") String q, HttpServletRequest request) {
+    public Map<String, Object> search(@RequestParam("q") String q, @RequestParam(value = "t", required = false) String token,
+                                      HttpServletRequest request) {
+        access.require(request, token);
         limit(request);
         String actor = senders.resolve(request).map(SenderIdentityService.Sender::tokenHash).orElse(null);
         YoutubeCatalog.SearchResult result = catalog.search(q, actor);
@@ -65,6 +72,7 @@ public class YoutubeApiController {
 
     @PostMapping("/resolve")
     public Map<String, Object> resolve(@RequestBody Map<String, String> payload, HttpServletRequest request) {
+        access.require(request, payload == null ? null : payload.get("token"));
         limit(request);
         String actor = senders.resolve(request).map(SenderIdentityService.Sender::tokenHash).orElse(null);
         try {

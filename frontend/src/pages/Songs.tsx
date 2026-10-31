@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ExternalLink, Flag, LockKeyhole, Send, Share2 } from 'lucide-react'
+import { Flag, LockKeyhole, Send, Share2 } from 'lucide-react'
 import { api, ApiError, beacon, COPY_FAILED, shareOrCopy } from '../api'
 import type { SongsPage, Tile } from '../types'
 import { Empty, Pager, Profile, Spinner, StickyCta } from '../components/Ui'
@@ -11,6 +11,7 @@ import { useToast } from '../components/Toast'
 import { useSession } from '../components/Session'
 import { letterPath, loginHref } from '../loginNext'
 import ErrorPage from './ErrorPage'
+import { YoutubeIcon } from '../components/YoutubeIcon'
 
 export default function Songs() {
   const { slug = '' } = useParams()
@@ -139,10 +140,12 @@ export default function Songs() {
               <button type="button" className="btn btn-sm" onClick={() => navigate(open.pageUrl ?? `/b/${slug}/l/${open.publicId}`, { replace: true })}>
                 편지 보기
               </button>
-              <a className="btn btn-sm btn-ghost" href={open.yt} target="_blank" rel="noopener">
-                <ExternalLink size={14} />
-                {open.ytLabel}
-              </a>
+              {open.yt && (
+                <a className="btn btn-sm btn-ghost" href={open.yt} target="_blank" rel="noopener">
+                  <YoutubeIcon height={14} />
+                  {open.ytLabel}
+                </a>
+              )}
               <button type="button" className="btn btn-sm btn-ghost" style={{ marginLeft: 'auto' }} onClick={() => openReport(open)}>
                 <Flag size={14} />
                 신고

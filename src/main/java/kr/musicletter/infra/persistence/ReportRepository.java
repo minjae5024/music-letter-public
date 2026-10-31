@@ -32,6 +32,11 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
 
     long countByLetterIdAndStatus(Long letterId, ReportStatus status);
 
+    /** 30일 규칙: 신고에 복사해 둔 유튜브 영상 ID는 cutoff 전에 접수한 신고부터 지운다(신고 기록 자체는 1년 둔다). */
+    @Modifying
+    @Query("update Report r set r.videoId = null where r.videoId is not null and r.createdAt < :cutoff")
+    int purgeVideoIds(@Param("cutoff") Instant cutoff);
+
     /**
      * 편지의 처리 전 신고를 잠금 읽기(FOR SHARE)로 가져온다. 편지 행을 잠근 뒤에 부른다.
      * MySQL REPEATABLE READ 의 일반 SELECT 는 트랜잭션의 첫 읽기 때 만든 스냅샷을 보므로, 편지 잠금을 기다리는 동안

@@ -69,4 +69,38 @@ class YoutubeCatalogIntegrationTest extends IntegrationTest {
         assertThatThrownBy(() -> catalog.requireSendable(catalog.resolveUrl("https://www.youtube.com/watch?v=hTWKbfoikeg")))
                 .isInstanceOf(UserFacingException.class);
     }
+    @Test
+    void 어린이용_영상은_검색에서_빼고_링크로도_보낼_수_없다() {
+        assertThat(catalog.search("어린이용", null).items()).extracting(VideoInfo::videoId).doesNotContain("KidsSample1");
+        VideoInfo kids = catalog.resolveUrl("https://youtu.be/KidsSample1");
+        assertThat(kids.madeForKids()).isTrue();
+        assertThatThrownBy(() -> catalog.requireSendable(kids)).isInstanceOf(UserFacingException.class)
+                .hasMessageContaining("어린이용");
+    }
+
+    /** oEmbed 같은 문서에 없는 경로로 대신 확인하지 않는다. 유닛이 없으면 직접 적기로 안내한다. */
+    @Test
+    void 링크_확인은_videos_list_로만_하고_유닛이_없으면_막는다() {
+        assertThatThrownBy(() -> catalog.resolveUrl("https://youtu.be/NotInFake01")).isInstanceOf(UserFacingException.class)
+                .hasMessageContaining("영상을 찾지 못했어요");
+
+        redis.opsForValue().set("ml:yt:quota:units:" + pacificDay(), "9000");
+        assertThatThrownBy(() -> catalog.resolveUrl("https://youtu.be/9bZkp7q19f0")).isInstanceOf(UserFacingException.class)
+                .hasMessage(YoutubeCatalog.RESOLVE_UNAVAILABLE_MESSAGE)
+                .satisfies(e -> assertThat(((UserFacingException) e).code()).isEqualTo("YT_UNAVAILABLE"));
+    }
+
+    /** 캐시에서 꺼낸 영상 정보도 처음 API 에서 받은 시각을 그대로 가진다(편지 30일 규칙이 그 시각부터 센다). */
+    @Test
+    void 영상_정보는_API_에서_받은_시각을_캐시해도_그대로_가진다() {
+        java.time.Instant fetched = clock.instant();
+        assertThat(catalog.resolveUrl("https://youtu.be/kJQP7kiw5Fk").fetchedAt()).isEqualTo(fetched);
+
+        clock.advance(java.time.Duration.ofDays(3));
+        VideoInfo cached = catalog.resolveUrl("https://youtu.be/kJQP7kiw5Fk");
+        assertThat(cached.fetchedAt()).isEqualTo(fetched);
+        assertThat(cached.toSnapshot().fetchedAt()).isEqualTo(fetched);
+        // 검색으로 채운 영상도 받은 시각을 갖는다.
+        assertThat(catalog.search("밤 산책", null).items().get(0).fetchedAt()).isEqualTo(clock.instant());
+    }
 }

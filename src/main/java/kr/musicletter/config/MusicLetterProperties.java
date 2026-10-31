@@ -40,7 +40,6 @@ public record MusicLetterProperties(
             @DefaultValue("auto") String mode,
             String apiKey,
             @DefaultValue("https://www.googleapis.com/youtube/v3") String apiBaseUrl,
-            @DefaultValue("https://www.youtube.com/oembed") String oembedUrl,
             @DefaultValue("95") int searchDailyLimit,
             @DefaultValue("9000") int unitsDailyLimit) {
 

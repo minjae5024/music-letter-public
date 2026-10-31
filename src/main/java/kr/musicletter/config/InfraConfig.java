@@ -37,7 +37,6 @@ import kr.musicletter.infra.turnstile.HttpTurnstileVerifier;
 import kr.musicletter.infra.turnstile.TurnstileVerifier;
 import kr.musicletter.infra.youtube.FakeYoutubeApi;
 import kr.musicletter.infra.youtube.HttpYoutubeApi;
-import kr.musicletter.infra.youtube.OembedClient;
 import kr.musicletter.infra.youtube.YoutubeApi;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -157,11 +156,6 @@ public class InfraConfig {
             return TurnstileVerifier.DISABLED;
         }
         return new HttpTurnstileVerifier(restClient(null), turnstile.verifyUrl(), turnstile.secretKey());
-    }
-
-    @Bean
-    OembedClient oembedClient(MusicLetterProperties props) {
-        return new OembedClient(restClient(props.youtube().oembedUrl()));
     }
 
     /**

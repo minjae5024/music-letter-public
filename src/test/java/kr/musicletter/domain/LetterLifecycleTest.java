@@ -12,8 +12,12 @@ class LetterLifecycleTest {
     private static final Instant NOW = Instant.parse("2026-10-05T03:00:00Z");
 
     private static Letter newLetter() {
+        return newLetter(null);
+    }
+
+    private static Letter newLetter(Instant fetchedAt) {
         VideoSnapshot video = new VideoSnapshot("dQw4w9WgXcQ", "제목", "채널",
-                "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg", null, 213, true);
+                "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg", null, 213, true, fetchedAt);
         return Letter.receive("01J0000000000000000000000A", 1L, 1, "00000000-0000-0000-0000-000000000001", video,
                 "메시지", "별명", LetterSource.SEARCH, "a".repeat(64), "b".repeat(64), "UA", NOW);
     }
@@ -194,5 +198,17 @@ class LetterLifecycleTest {
                 .isInstanceOf(InvalidTransitionException.class);
         assertThatThrownBy(() -> BoxSealPolicy.validate(created.plus(Duration.ofDays(366)), NOW, created))
                 .isInstanceOf(InvalidTransitionException.class);
+    }
+
+    /** 스냅샷의 받은 시각은 YouTube API 에서 받은 때다(캐시 값이면 처음 받은 때). 모를 때만 보낸 시각을 쓴다. */
+    @Test
+    void 영상_정보의_받은_시각은_API_조회_시각을_쓴다() {
+        Instant fetched = NOW.minus(java.time.Duration.ofDays(6));
+        Letter cached = newLetter(fetched);
+        assertThat(cached.getSnapshotFetchedAt()).isEqualTo(fetched);
+        // 받은 지 30일이 지나면 쓰지 않는다: 보낸 날이 아니라 받은 날부터 센다.
+        assertThat(cached.snapshotUsable(fetched.plus(java.time.Duration.ofDays(30)))).isFalse();
+        assertThat(newLetter().getSnapshotFetchedAt()).isEqualTo(NOW);
+        assertThat(cached.videoExpired()).isFalse();
     }
 }

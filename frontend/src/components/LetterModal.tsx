@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Play } from 'lucide-react'
 import type { Tile } from '../types'
 import Modal from './Modal'
+import { YoutubeIcon, YoutubeTerms } from './YoutubeIcon'
 
 /**
  * 유튜브 플레이어(유튜브 정책: 200×200 이상, 오버레이 금지, 백그라운드 재생 금지).
@@ -33,9 +34,13 @@ export function Player({ videoId, thumb, title }: { videoId: string; thumb: stri
         )}
       </div>
       <p className="yt-credit">
-        <a href={`https://www.youtube.com/watch?v=${videoId}`} target="_blank" rel="noopener">
+        <a className="yt-link" href={`https://www.youtube.com/watch?v=${videoId}`} target="_blank" rel="noopener">
+          <YoutubeIcon />
           YouTube에서 보기
         </a>
+      </p>
+      <p className="yt-credit faint">
+        <YoutubeTerms lead="재생은 YouTube가 제공해요." />
       </p>
     </div>
   )
@@ -54,7 +59,6 @@ export default function LetterModal({ tile, onClose, actions }: Props) {
             {tile.artist && (
               <p className="muted" style={{ marginTop: 2 }}>
                 {tile.artist}
-                {tile.play && <span className="faint"> · YouTube</span>}
               </p>
             )}
           </div>

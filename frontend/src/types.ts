@@ -49,6 +49,8 @@ export type SendPage = {
   showSongs: boolean
   paused: boolean
   pausedMessage: string | null
+  /** 유튜브 검색·링크 확인에 붙이는 토큰(6시간, 이 박스와 이 브라우저에 묶임) */
+  searchToken: string
 }
 
 export type SendRequest = {
@@ -93,8 +95,9 @@ export type Tile = {
   initial: string
   play: string | null
   note: string | null
-  yt: string
-  ytLabel: string
+  /** 영상 정보를 30일 규칙으로 지운 편지는 null */
+  yt: string | null
+  ytLabel: string | null
   message: string | null
   status: 'RECEIVED' | 'PUBLISHED' | 'HIDDEN' | 'ADMIN_BLOCKED'
   unread: boolean

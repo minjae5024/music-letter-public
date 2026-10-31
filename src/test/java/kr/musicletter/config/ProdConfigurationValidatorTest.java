@@ -13,8 +13,7 @@ class ProdConfigurationValidatorTest {
                                        MusicLetterProperties.OAuth oauth, String mailFrom, String contact,
                                        boolean secureCookies, List<String> adminIds, String webhook) {
         return new MusicLetterProperties(baseUrl, contact, "운영자", null, devLogin,
-                new MusicLetterProperties.Youtube("auto", ytKey, "https://www.googleapis.com/youtube/v3",
-                        "https://www.youtube.com/oembed", 95, 9000),
+                new MusicLetterProperties.Youtube("auto", ytKey, "https://www.googleapis.com/youtube/v3", 95, 9000),
                 new MusicLetterProperties.Mail("smtp", mailFrom, 450),
                 new MusicLetterProperties.Kakao("auto", false, "https://kauth.kakao.com", "https://kapi.kakao.com",
                         "kakao-admin-key"),

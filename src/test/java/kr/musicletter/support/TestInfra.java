@@ -2,7 +2,6 @@ package kr.musicletter.support;
 
 import java.util.Optional;
 import kr.musicletter.infra.card.ThumbnailLoader;
-import kr.musicletter.infra.youtube.OembedClient;
 import kr.musicletter.infra.youtube.VideoInfo;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -14,7 +13,7 @@ import org.testcontainers.utility.DockerImageName;
 
 /**
  * 통합 테스트 기반: 운영과 같은 MySQL 8.4·Redis 7.4 컨테이너, 옮길 수 있는 시계,
- * 네트워크를 타지 않는 oEmbed·썸네일. 유튜브·카카오는 키가 없어 앱이 가짜 구현을 쓴다.
+ * 네트워크를 타지 않는 썸네일. 유튜브·카카오는 키가 없어 앱이 가짜 구현을 쓴다.
  */
 @TestConfiguration(proxyBeanMethods = false)
 public class TestInfra {
@@ -42,18 +41,6 @@ public class TestInfra {
     @Primary
     MutableClock testClock() {
         return new MutableClock(START);
-    }
-
-    /** 가짜 카탈로그에 없는 영상은 "찾지 못함"으로 끝낸다(실제 oEmbed 호출 없음). */
-    @Bean
-    @Primary
-    OembedClient testOembedClient() {
-        return new OembedClient(RestClient.create()) {
-            @Override
-            public Optional<VideoInfo> fetch(String videoId) {
-                return Optional.empty();
-            }
-        };
     }
 
     /** 카카오는 실패를 끼워 넣을 수 있는 가짜(앱 기본 가짜와 같은 동작). */

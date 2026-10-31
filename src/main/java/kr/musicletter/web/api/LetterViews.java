@@ -56,9 +56,9 @@ public class LetterViews {
                 tone(l),
                 initial(title(l, usable)),
                 l.isPlayable() ? l.getVideoId() : null,
-                l.hasVideo() && !l.isPlayable() ? "지금은 재생할 수 없는 영상이에요." : null,
+                note(l),
                 l.youtubeUrl(),
-                l.hasVideo() ? "YouTube에서 열기" : "YouTube에서 찾기",
+                l.hasVideo() ? "YouTube에서 보기" : l.videoExpired() ? null : "YouTube에서 찾기",
                 l.getMessage(),
                 l.getStatus().name(),
                 owner && l.getReadAt() == null,
@@ -110,8 +110,19 @@ public class LetterViews {
         return h == null ? "-" : h.substring(0, Math.min(12, h.length()));
     }
 
+    /** 재생할 수 없는 까닭. 영상 정보를 지운 편지(30일 규칙)와 재생이 막힌 영상만. */
+    private static String note(Letter l) {
+        if (l.videoExpired()) {
+            return "영상 정보를 30일 안에 YouTube에서 다시 받지 못해 지웠어요.";
+        }
+        return l.hasVideo() && !l.isPlayable() ? "지금은 재생할 수 없는 영상이에요." : null;
+    }
+
     private static String title(Letter l, boolean usable) {
         if (!l.hasVideo()) {
+            if (l.videoExpired()) {
+                return "노래 정보 만료";
+            }
             return l.getSongTitle() == null ? "노래" : l.getSongTitle();
         }
         if (!usable || l.getVideoTitle() == null) {

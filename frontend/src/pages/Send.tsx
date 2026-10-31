@@ -6,6 +6,7 @@ import type { SearchItem, SendPage, SendRequest, Sent } from '../types'
 import { Profile, Seg, Spinner, count } from '../components/Ui'
 import { useSession } from '../components/Session'
 import Turnstile from '../components/Turnstile'
+import { YoutubeIcon, YoutubeTerms } from '../components/YoutubeIcon'
 import { detectInApp, externalUrl } from '../inapp'
 import ErrorPage from './ErrorPage'
 
@@ -168,7 +169,10 @@ export default function Send() {
     setSearching(true)
     setSearchStatus('찾는 중…')
     try {
-      const r = await api<{ status: string; message?: string; items?: SearchItem[] }>(`/api/yt/search?q=${encodeURIComponent(term)}`)
+      // 보내기 화면이 준 토큰(이 박스·이 브라우저에 묶임, 6시간)을 붙인다. 지나면 서버가 새로 고치라고 알려 준다.
+      const r = await api<{ status: string; message?: string; items?: SearchItem[] }>(
+        `/api/yt/search?q=${encodeURIComponent(term)}&t=${encodeURIComponent(page!.searchToken)}`,
+      )
       if (r.status === 'unavailable') {
         setSearchOff(true)
         setSearchStatus(r.message || page!.unavailableMessage)
@@ -193,7 +197,7 @@ export default function Send() {
     askedRef.current = u
     setUrlStatus('확인 중…')
     try {
-      const r = await api<{ status: string; item: SearchItem }>('/api/yt/resolve', { method: 'POST', body: { url: u } })
+      const r = await api<{ status: string; item: SearchItem }>('/api/yt/resolve', { method: 'POST', body: { url: u, token: page!.searchToken } })
       if (seq !== resolveSeq.current) return // 그사이 링크나 고르는 방법을 바꿨으면 버린다.
       setVideo(r.item)
       setUrlStatus('')
@@ -449,7 +453,13 @@ export default function Send() {
                       </span>
                     </button>
                   ))}
-                  <p className="help">YouTube 검색 결과</p>
+                  <div className="yt-attr">
+                    <a href={`https://www.youtube.com/results?search_query=${encodeURIComponent(q.trim())}`} target="_blank" rel="noopener">
+                      <YoutubeIcon />
+                      YouTube에서 더 보기
+                    </a>
+                    <p className="help">연령 제한·라이브·어린이용 영상과 퍼가기가 막힌 영상은 보낼 수 없어요. YouTube가 아니라 Music Letter의 제한이에요.</p>
+                  </div>
                 </div>
               )}
             </div>
@@ -505,6 +515,10 @@ export default function Send() {
                 <button type="button" className="btn btn-xs btn-ghost" onClick={() => { setVideo(null); setPreview(false); askedRef.current = '' }}>
                   다시 고르기
                 </button>
+                <a className="btn btn-xs btn-ghost" href={`https://www.youtube.com/watch?v=${video.videoId}`} target="_blank" rel="noopener">
+                  <YoutubeIcon height={14} />
+                  YouTube에서 보기
+                </a>
               </div>
               {preview && (
                 <div className="player-frame" style={{ marginTop: 10 }}>
@@ -517,6 +531,11 @@ export default function Send() {
                 </div>
               )}
             </div>
+          )}
+          {mode !== 'text' && (
+            <p className="help yt-terms">
+              <YoutubeTerms lead="노래 검색과 재생에는 YouTube API 서비스를 써요. 검색하거나 보내면 YouTube 서비스 약관에 동의한 것으로 봐요." />
+            </p>
           )}
           <div className="pick-alt">
             {mode !== 'text' && (
@@ -597,6 +616,9 @@ export default function Send() {
               <li>받은 사람이 이 편지를 공개 페이지·공유 카드에 올릴 수 있어요.</li>
               <li>
                 보낸 편지는 보낸 사람도 고치거나 지울 수 없어요. 문제가 있는 편지는 받은 사람이 지우거나 누구나 <Link to="/p/report">신고</Link>할 수 있어요.
+              </li>
+              <li>
+                <YoutubeTerms lead="유튜브에서 고른 노래의 검색·정보·재생은 YouTube API 서비스로 하고, 영상 정보는 30일마다 다시 받아요." />
               </li>
               <li>
                 악용에 대응하기 위해 브라우저 구분값과 IP 주소를 알아볼 수 없게 바꾼 값(해시)으로 {session?.retention.senderLogDays ?? 90}일 보관해요.{' '}

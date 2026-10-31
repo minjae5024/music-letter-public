@@ -10,7 +10,7 @@ import java.util.Map;
 /**
  * 키 없이 로컬에서 돌리기 위한 가짜 YouTube API.
  * 영상 ID는 공개된 예시 영상을 쓰고(썸네일·임베드가 실제로 열린다), 제목은 샘플 문구다.
- * 임베드 불가·연령 제한·라이브 예시를 하나씩 넣어 거르는 로직을 확인할 수 있게 했다.
+ * 임베드 불가·연령 제한·라이브·어린이용 예시를 하나씩 넣어 거르는 로직을 확인할 수 있게 했다.
  */
 public class FakeYoutubeApi implements YoutubeApi {
 
@@ -28,12 +28,18 @@ public class FakeYoutubeApi implements YoutubeApi {
         add("hTWKbfoikeg", "샘플 곡 - 임베드 불가 예시", "샘플 아티스트 I", 301, false, false, false);
         add("jNQXAC9IVRw", "샘플 곡 - 연령 제한 예시", "샘플 아티스트 J", 19, true, true, false);
         add("LiveSample1", "샘플 라이브 - 라이브 예시", "샘플 아티스트 K", 0, true, false, true);
+        add("KidsSample1", "샘플 곡 - 어린이용 예시", "샘플 아티스트 L", 125, true, false, false, true);
     }
 
     private void add(String id, String title, String channel, int seconds, boolean embeddable, boolean age,
                      boolean live) {
+        add(id, title, channel, seconds, embeddable, age, live, false);
+    }
+
+    private void add(String id, String title, String channel, int seconds, boolean embeddable, boolean age,
+                     boolean live, boolean kids) {
         catalog.put(id, new VideoInfo(id, title, channel, "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg",
-                "https://i.ytimg.com/vi/" + id + "/maxresdefault.jpg", seconds, embeddable, age, live));
+                "https://i.ytimg.com/vi/" + id + "/maxresdefault.jpg", seconds, embeddable, age, live, kids, null));
     }
 
     @Override
@@ -64,6 +70,7 @@ public class FakeYoutubeApi implements YoutubeApi {
     }
 
     private static VideoInfo snippetOnly(VideoInfo v) {
-        return new VideoInfo(v.videoId(), v.title(), v.channel(), v.thumbnailUrl(), null, null, null, false, v.live());
+        return new VideoInfo(v.videoId(), v.title(), v.channel(), v.thumbnailUrl(), null, null, null, false, v.live(),
+                false, null);
     }
 }

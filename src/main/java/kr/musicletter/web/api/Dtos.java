@@ -14,8 +14,9 @@ public final class Dtos {
     }
 
     /** paused: 주인이 편지 받기를 잠시 멈춘 박스(보내기 화면은 안내를 보이고 보내기를 막는다). */
+    /** searchToken: 유튜브 검색·링크 확인에 붙이는 토큰(YoutubeAccess, 6시간, 이 박스와 이 브라우저에 묶임). */
     public record SendPage(BoxPublic box, String submitKey, boolean searchAvailable, String unavailableMessage,
-                           boolean showSongs, boolean paused, String pausedMessage) {
+                           boolean showSongs, boolean paused, String pausedMessage, String searchToken) {
     }
 
     /** 요청 JSON 에 빠진 boolean 은 false 다. 기본형으로 두면 Jackson 3 가 빠진 칸을 400 으로 거부한다. */

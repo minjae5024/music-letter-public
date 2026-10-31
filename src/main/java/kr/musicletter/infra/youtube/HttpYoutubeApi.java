@@ -55,7 +55,7 @@ public class HttpYoutubeApi implements YoutubeApi {
                     HtmlUtils.htmlUnescape(snippet.path("channelTitle").asString("")),
                     thumbnail(snippet.path("thumbnails")),
                     null,
-                    null, null, false, live));
+                    null, null, false, live, false, null));
         }
         return out;
     }
@@ -82,13 +82,14 @@ public class HttpYoutubeApi implements YoutubeApi {
             boolean live = !"none".equals(snippet.path("liveBroadcastContent").asString("none"));
             boolean embeddable = status.path("embeddable").asBoolean(true)
                     && !"private".equals(status.path("privacyStatus").asString("public"));
+            boolean madeForKids = status.path("madeForKids").asBoolean(false);
             out.add(new VideoInfo(id,
                     snippet.path("title").asString(""),
                     snippet.path("channelTitle").asString(""),
                     thumbnail(snippet.path("thumbnails")),
                     largeThumbnail(snippet.path("thumbnails")),
                     parseDuration(details.path("duration").asString("")),
-                    embeddable, ageRestricted, live));
+                    embeddable, ageRestricted, live, madeForKids, null));
         }
         return out;
     }

@@ -115,6 +115,12 @@ class LifecycleIntegrationTest extends IntegrationTest {
     LetterRepository letterRepository;
 
     @Autowired
+    kr.musicletter.infra.persistence.ReportRepository reportRepository;
+
+    @Autowired
+    kr.musicletter.app.card.CardEvictor cardEvictor;
+
+    @Autowired
     MemberSessions memberSessions;
 
     @Autowired
@@ -616,8 +622,47 @@ class LifecycleIntegrationTest extends IntegrationTest {
         assertThat(gone.isPlayable()).isFalse();
         assertThat(gone.getVideoTitle()).isNull();
         assertThat(gone.getThumbnailUrl()).isNull();
+        // 받은 시각은 그대로 둔다(영상이 돌아오면 다시 살리고, 돌아오지 않으면 그 시각부터 29일에 영상 ID까지 지운다).
+        assertThat(gone.getSnapshotFetchedAt()).isEqualTo(vanished.getSnapshotFetchedAt());
+        assertThat(gone.getVideoId()).isEqualTo("Vanished123");
         assertThat(fixtures.letter(typed.getPublicId()).getSongTitle()).isEqualTo("밤편지");
-        assertThat(snapshots.run()).isZero();
+        // 갱신한 편지는 다시 받지 않고, 사라진 영상만 다음 실행에서 다시 확인한다.
+        assertThat(snapshots.run()).isEqualTo(1);
+    }
+
+    /** 30일 규칙: 29일 안에 다시 받지 못한 영상 정보는 영상 ID까지 지우고, 신고에 복사한 영상 ID도 지운다. */
+    @Test
+    void 다시_받지_못한_영상_정보는_29일에_영상_ID까지_지운다() {
+        Member owner = fixtures.member("owner");
+        MusicBox box = fixtures.box(owner, "박스");
+        Letter vanished = fixtures.letter(fixtures.send(box, "a", "dQw4w9WgXcQ", "사라질 영상").letterPublicId());
+        Letter deleted = fixtures.letter(fixtures.send(box, "b", "9bZkp7q19f0", "지울 편지").letterPublicId());
+        Letter alive = fixtures.letter(fixtures.send(box, "c", "kJQP7kiw5Fk", "살아 있는 영상").letterPublicId());
+        Letter typed = fixtures.letter(fixtures.sendText(box, "d", "밤편지", "아이유", null).letterPublicId());
+        Report report = reports.reportByMember(owner.getId(), vanished.getId(), ReportReason.OTHER, null);
+        assertThat(report.getVideoId()).isEqualTo("dQw4w9WgXcQ");
+        jdbc.update("UPDATE letter SET video_id = 'Vanished123' WHERE id = ?", vanished.getId());
+        inbox.delete(owner.getId(), deleted.getId());
+
+        clock.advance(Duration.ofDays(26));
+        snapshots.run();
+        // 마지막으로 받은 때부터 29일이 막 지난 시각(29일 정각은 아직 지우지 않는다).
+        clock.advance(Duration.ofDays(3).plusMinutes(1));
+        snapshots.run();
+
+        Letter gone = fixtures.letter(vanished.getPublicId());
+        assertThat(gone.getVideoId()).isNull();
+        assertThat(gone.getSnapshotFetchedAt()).isNull();
+        assertThat(gone.videoExpired()).isTrue();
+        assertThat(gone.youtubeUrl()).isNull();
+        // 지운 편지는 갱신하지 않으므로 처음 받은 때부터 29일에 영상 ID를 지운다.
+        assertThat(count("SELECT COUNT(*) FROM letter WHERE id = ? AND video_id IS NULL", deleted.getId())).isEqualTo(1);
+        // 26일에 다시 받은 편지와 직접 적은 노래는 그대로다.
+        assertThat(fixtures.letter(alive.getPublicId()).getVideoId()).isEqualTo("kJQP7kiw5Fk");
+        assertThat(fixtures.letter(typed.getPublicId()).getSongTitle()).isEqualTo("밤편지");
+        assertThat(count("SELECT COUNT(*) FROM report WHERE id = ? AND video_id IS NULL", report.getId())).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM letter WHERE video_id IS NOT NULL AND snapshot_fetched_at < ?",
+                Timestamp.from(clock.instant().minus(Letter.SNAPSHOT_PURGE_AFTER)))).isZero();
     }
 
     /** 영상 정보 갱신은 영상 칸만 바꾸고, 그사이 지운 편지의 내용·상태를 되살리지 않는다. */
@@ -633,7 +678,7 @@ class LifecycleIntegrationTest extends IntegrationTest {
 
         Integer touched = tx.execute(s -> letterRepository.refreshSnapshot(deleted.getId(), "다시 온 제목", "채널", null,
                 null, 100, true, later, LetterStatus.DELETED)
-                + letterRepository.markSnapshotUnavailable(deleted.getId(), later, LetterStatus.DELETED));
+                + letterRepository.markSnapshotUnavailable(deleted.getId(), LetterStatus.DELETED));
         Integer refreshed = tx.execute(s -> letterRepository.refreshSnapshot(published.getId(), "새 제목", "새 채널",
                 null, null, 100, true, later, LetterStatus.DELETED));
 
@@ -683,7 +728,8 @@ class LifecycleIntegrationTest extends IntegrationTest {
                 throw new IllegalStateException("youtube unavailable");
             }
         };
-        SnapshotRefreshService failing = new SnapshotRefreshService(letterRepository, broken, catalog, tx, clock);
+        SnapshotRefreshService failing = new SnapshotRefreshService(letterRepository, reportRepository, cardEvictor, broken,
+                catalog, tx, clock);
 
         // 예전에는 예외를 삼키고 0을 돌려줘서 잡이 성공으로 기록됐다.
         assertThatThrownBy(() -> jobRunner.run(Job.SNAPSHOT_REFRESH, failing::run))
@@ -693,10 +739,10 @@ class LifecycleIntegrationTest extends IntegrationTest {
         assertThat(jobRunner.lastSuccess().get(Job.SNAPSHOT_REFRESH)).isNull();
         assertThat(summary.dailySummary()).contains("영상 정보 25일 지남 2 · 30일 지남 0");
 
-        clock.advance(Duration.ofDays(5));
-        assertThat(summary.dailySummary()).contains("영상 정보 25일 지남 2 · 30일 지남 2");
+        clock.advance(Duration.ofDays(2));
+        assertThat(summary.dailySummary()).contains("영상 정보 25일 지남 2 · 30일 지남 0");
 
-        // 유튜브가 돌아오면 갱신하고 성공 시각을 남긴다.
+        // 유튜브가 29일 전에 돌아오면 갱신하고 성공 시각을 남긴다(넘기면 영상 정보를 지운다: 위 테스트).
         assertThat(jobRunner.run(Job.SNAPSHOT_REFRESH, snapshots::run)).contains(2);
         assertThat(jobRunner.lastSuccess().get(Job.SNAPSHOT_REFRESH))
                 .isEqualTo(clock.instant().truncatedTo(ChronoUnit.SECONDS));
