@@ -45,7 +45,7 @@ export default function AnalyticsConsent() {
       <div className="consent-inner">
         <div className="consent-main">
           <p className="consent-text">
-            서비스 개선을 위해 Google Analytics 로 방문 통계를 모아요. 동의하지 않아도 모든 기능을 쓸 수 있어요.
+            서비스 개선을 위해 방문 통계를 모아요.
             {current && <span className="consent-state"> 지금은 {current === 'granted' ? '동의' : '거부'}한 상태예요.</span>}{' '}
             <button type="button" className="consent-toggle" aria-expanded={more} aria-controls={moreId} onClick={() => setMore((m) => !m)}>
               자세히 보기
