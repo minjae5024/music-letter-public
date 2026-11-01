@@ -46,7 +46,7 @@ groups:
         for: 2m
         annotations:
           summary: 두 슬롯 모두 /actuator/prometheus 에 응답하지 않는다(2분).
-          description: "서버에서 systemctl status 'musicletter@*' 와 journalctl -u 'musicletter@*' -n 100 을 본다. 수집기(alloy)는 살아 있다."
+          description: "서버에서 sudo docker ps -a 와 sudo docker logs --tail 100 ml-app-<슬롯> 을 본다(OOM 은 docker inspect 의 State.OOMKilled). 수집기(alloy)는 살아 있다."
         labels:
           service: musicletter
           severity: critical

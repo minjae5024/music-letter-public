@@ -232,7 +232,9 @@ class ObservabilityFilesTest {
                 .containsPattern("target_label = \"job\"\\s+replacement\\s+= \"integrations/node_exporter\"")
                 .contains("/var/log/musicletter/app.log", "/var/log/musicletter/access.log",
                         "/var/log/musicletter/admin.log")
-                .contains("musicletter@", "nginx", "alloy", "loki.source.journal");
+                // 저널은 alloy 만 남긴다. 앱·nginx 는 컨테이너라 호스트 유닛(musicletter@*·nginx.service)이 없다.
+                .contains("loki.source.journal", "alloy\\\\.service")
+                .doesNotContain("musicletter@", "nginx\\\\.service");
         // 접속 로그의 라벨은 method·status 뿐이다. uri·요청 ID 를 라벨로 두면 시리즈가 끝없이 는다.
         assertThat(alloy).containsPattern("values = \\{\\s*method = \"\",\\s*status = \"\",\\s*\\}")
                 .doesNotContainPattern("(?m)^\\s*uri\\s*=\\s*\"\"")

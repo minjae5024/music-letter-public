@@ -194,8 +194,9 @@ loki.process "musicletter" {
 	}
 }
 
-// ── 저널: 앱 유닛(musicletter@blue·green)·nginx·alloy ──
-// systemd 가 남기는 기동·종료·OOM 메시지는 UNIT= 필드(__journal_unit)로 오고, 프로세스 출력은 _SYSTEMD_UNIT 으로 온다.
+// ── 저널: alloy ──
+// 앱·nginx 는 컨테이너라 그 출력은 Docker 로그(json-file, sudo docker logs)에 있다. 앱 로그는 위의 파일로 온다.
+// systemd 가 남기는 기동·종료 메시지는 UNIT= 필드(__journal_unit)로 오고, 프로세스 출력은 _SYSTEMD_UNIT 으로 온다.
 
 loki.relabel "journal" {
 	forward_to = []
@@ -203,7 +204,7 @@ loki.relabel "journal" {
 	rule {
 		source_labels = ["__journal__systemd_unit", "__journal_unit"]
 		separator     = ";"
-		regex         = ".*(musicletter@[a-z]+\\.service|nginx\\.service|alloy\\.service).*"
+		regex         = ".*(alloy\\.service).*"
 		action        = "keep"
 	}
 
@@ -225,27 +226,9 @@ loki.relabel "journal" {
 }
 
 loki.source.journal "journal" {
-	forward_to    = [loki.process.journal.receiver]
+	forward_to    = [loki.write.cloud.receiver]
 	relabel_rules = loki.relabel.journal.rules
 	labels        = {
 		job = "journal",
-	}
-}
-
-loki.process "journal" {
-	forward_to = [loki.write.cloud.receiver]
-
-	// 앱 유닛의 콘솔 출력은 app.log 와 같은 줄이다(logback CONSOLE + StandardOutput=journal). 그 줄과 스택트레이스 줄은 버리고
-	// JVM 치명 오류("Terminating due to ...")·systemd 메시지처럼 파일에 없는 것만 남긴다.
-	stage.match {
-		selector = "{unit=~\"musicletter@.+\"}"
-
-		stage.drop {
-			expression = "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3} "
-		}
-
-		stage.drop {
-			expression = "^(\\s+at |Caused by: |\\s*\\.\\.\\. \\d+ (more|common frames omitted))"
-		}
 	}
 }

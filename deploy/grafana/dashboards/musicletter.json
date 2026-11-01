@@ -3832,8 +3832,8 @@
     },
     {
       "type": "logs",
-      "title": "저널 (앱 유닛 · nginx · alloy)",
-      "description": "systemd 저널. 앱 유닛은 app.log 와 겹치는 줄을 뺀 나머지(기동·종료·OOM·JVM 치명 오류)만 온다.",
+      "title": "저널 (alloy)",
+      "description": "수집기 alloy 의 systemd 저널. 앱·nginx 컨테이너의 출력은 서버의 sudo docker logs 에 있다.",
       "datasource": {
         "type": "loki",
         "uid": "${ds_loki}"
