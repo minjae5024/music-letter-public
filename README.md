@@ -232,14 +232,7 @@ SSH 터널(관리) ──────┴→ 127.0.0.1:8080 → ml-nginx 172.31.2
 
 2026-10-25 에 호스트 구성(jar + systemd 템플릿 `musicletter@blue`/`@green`, 호스트 nginx, 다른 서비스와 같이 쓰던 호스트 MySQL 8.0·Redis 7.0)에서 지금의 컨테이너 스택으로 옮겼다(쓰기 정지 약 26초. 호스트 MySQL 덤프를 ml-mysql 에 적재해 표마다 행 수를 맞춰 보고, 호스트 Redis 의 `ml:*` 키를 TTL 째 같은 DB 번호로 옮겼다). 관찰 기간(1주) 뒤 호스트 구성 코드(`app`·`nginx` 역할, `ml_runtime` 분기, `musicletter@.service`, `deploy/slots/`, `deploy/nginx/`, `db-init.sql`)와 한 번 쓴 전환 스크립트(`cutover-to-docker.sh`)·시험(`deploy/test/cutover-test.sh`)을 저장소에서 지웠다. 그 파일과 전환 절차는 `2240c22` 판에 있다(`git show 2240c22:README.md`, `git show 2240c22:deploy/cutover-to-docker.sh`).
 
-관찰 기간 뒤 서버 정리(한 번):
-
-- [ ] 호스트 MySQL: 마지막으로 한 번 덤프해 보관한 뒤 `musicletter` 스키마와 사용자를 지운다(`sudo mysql -e "DROP DATABASE musicletter; DROP USER 'musicletter'@'localhost';"`. 사용자의 호스트는 `SELECT user, host FROM mysql.user`로 먼저 본다).
-- [ ] 호스트 Redis: `ML_REDIS_DB` 번호의 `ml:*` 키와 ACL 사용자 `musicletter`를 지운다(`ACL DELUSER musicletter` 뒤 aclfile 이 있으면 `ACL SAVE`, 없으면 `CONFIG REWRITE`).
-- [ ] systemd: `/etc/systemd/system/musicletter@.service`, `/etc/musicletter/blue.env`·`green.env`를 지우고 `sudo systemctl daemon-reload`. `slots/<슬롯>/`의 `musicletter.jar`·`COMMIT`·`RELEASE`와 `releases/musicletter-*.jar`를 지운다(`IMAGE`·`CURRENT`·`HISTORY`·`FAILED`는 남긴다).
-- [ ] 호스트 nginx: `/etc/nginx/sites-enabled/musicletter`, `/etc/nginx/sites-available/musicletter`, `/etc/nginx/musicletter-upstream.conf`. nginx·Java 패키지 제거는 따로 정한다.
-- [ ] 전환 덤프 `/var/backups/musicletter-cutover/`(일일 백업 폴더와 따로 두어 `backup.sh`가 지우지 않는다).
-- 호스트 MySQL·Redis 자체와 cloudflared 의 다른 블록은 marketprice 등이 쓰므로 건드리지 않는다.
+서버 정리는 2026-11-01 에 끝냈다. 호스트 MySQL 의 `musicletter` 스키마와 사용자(마지막 덤프는 일일 백업 폴더에 두어 7일 뒤 `backup.sh`가 지운다), 호스트 Redis 의 `ml:*` 키와 ACL 사용자 `musicletter`, systemd 유닛과 슬롯 env(`/etc/musicletter/{blue,green}.env`), 슬롯·릴리스 폴더의 jar, 호스트 nginx 사이트, 전환 스크립트와 전환 덤프(`/var/backups/musicletter-cutover/`)를 지웠다. 호스트 MySQL·Redis 서버 자체, `/etc/musicletter/{mysql,redis}.env`, 슬롯의 `IMAGE`, cloudflared 의 다른 블록은 그대로다(marketprice 등이 쓴다). 호스트 nginx·Java 패키지는 깔린 채 꺼져 있고, 지울지는 따로 정한다.
 
 ## DB 변경과 복구
 
