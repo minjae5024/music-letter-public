@@ -16,7 +16,7 @@ USER 10001:10001
 WORKDIR /app
 COPY build/libs/musicletter.jar /app/musicletter.jar
 
-# JVM 옵션은 예전 systemd 유닛(musicletter@.service)과 같다. 메모리 상한은 compose 의 mem_limit 이 정한다.
+# 힙·메타스페이스·다이렉트 버퍼 상한은 여기서, 컨테이너 전체 상한은 compose 의 mem_limit 이 정한다(README "JVM 메모리 확인").
 ENTRYPOINT ["java", "-Xmx512m", "-XX:MaxMetaspaceSize=256m", "-XX:MaxDirectMemorySize=64m", "-XX:+ExitOnOutOfMemoryError", \
     "-XX:+UseG1GC", "-Duser.timezone=UTC", "-Dfile.encoding=UTF-8", "-jar", "/app/musicletter.jar"]
 CMD ["--spring.profiles.active=prod,docker"]

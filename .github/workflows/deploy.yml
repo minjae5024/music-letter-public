@@ -3,7 +3,7 @@
 #   → deploy.sh <커밋>(이미지 pull·DB 덤프·헬스 체크·실패 시 되돌림, 컨테이너 블루그린).
 # 서버에는 레지스트리 토큰을 두지 않는다: 이 실행의 GITHUB_TOKEN 을 SSH 의 stdin 으로 deploy.sh 에 넘기고,
 #   deploy.sh 가 로그인 → pull → 로그아웃한다(명령줄 인자로 넘기지 않으므로 서버의 ps·로그에 남지 않는다).
-# 수동 실행의 mode=pull 은 이미지만 서버에 받아 둔다(슬롯·nginx 그대로). 컨테이너 전환(cutover) 전에 쓴다.
+# 수동 실행의 mode=pull 은 이미지만 서버에 받아 둔다(슬롯·nginx 그대로).
 # 공개 저장소면 production 환경에 필수 검토자를 두어 배포 앞에서 승인을 기다리게 할 수 있다(Free·Pro·Team 의 비공개 저장소는 불가).
 # 서버 준비가 끝나기 전에는 Actions 에서 이 워크플로를 꺼 둔다(Disable workflow, README "배포").
 # 필요한 저장소 Secrets(본인이 GitHub 설정에서 등록, 값은 이 파일에 쓰지 않는다):

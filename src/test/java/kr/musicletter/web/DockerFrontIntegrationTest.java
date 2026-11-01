@@ -20,7 +20,7 @@ import org.springframework.test.context.ActiveProfiles;
 
 /**
  * 컨테이너 운영(docker 프로필, deploy/docker/compose.yml)에서 ml-nginx 가 보내는 그대로의 헤더로 내장 Tomcat 에 요청해,
- * 앱이 호스트 nginx(NginxFrontIntegrationTest) 때와 같이 판단하는지 본다.
+ * 앱이 관리 터널은 열고 cloudflared 를 거친 요청은 바깥 IP 로 보아 관리 화면을 숨기는지 본다.
  * 브리지 네트워크에서는 호스트에서 들어온 요청(cloudflared, SSH 터널)이 모두 게이트웨이 172.31.240.1 에서 오므로
  * nginx 가 X-Forwarded-For 끝에 붙이는 주소가 127.0.0.1 이 아니라 게이트웨이다. 직접 연결은 nginx 컨테이너(172.31.240.10)인데,
  * 이 테스트에서는 루프백이다. 둘 다 신뢰 프록시라 판단은 같다.

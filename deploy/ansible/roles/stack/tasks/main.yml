@@ -1,8 +1,6 @@
 ---
 # 컨테이너 스택(deploy/docker/compose.yml → /opt/musicletter/docker): 파일 배치, 서버에서 한 번 만드는 비밀값,
-# MySQL·Redis 컨테이너와 앱 DB 사용자, ml_runtime 이 docker 일 때 nginx 컨테이너. 앱 슬롯 컨테이너는 deploy.sh 만 다룬다.
-# 전환 전(ml_runtime: systemd)에도 MySQL·Redis 컨테이너는 띄워 둔다(빈 상태, 트래픽 없음). 호스트 nginx 가 127.0.0.1:8080 을
-# 쥐고 있으므로 nginx 컨테이너는 전환 스크립트(cutover-to-docker.sh)가 처음 띄우고, 그 뒤 ml_runtime: docker 로 관리한다.
+# MySQL·Redis·nginx 컨테이너와 앱 DB 사용자. 앱 슬롯 컨테이너는 deploy.sh 만 다룬다.
 - name: 스택 폴더
   ansible.builtin.file:
     path: "{{ item }}"
@@ -149,7 +147,7 @@
   check_mode: false
   when: not stack_preview_only and not in_container | bool
 
-# 권한 목록은 예전 호스트 MySQL(deploy/db-init.sql, app 역할)과 같다. 사용자는 컨테이너 네트워크(172.31.240.%)에서만 붙는다.
+# 사용자는 컨테이너 네트워크(172.31.240.%)에서만 붙는다.
 # 비밀번호는 처음 만들 때만 넣는다(바꾸려면 컨테이너에서 ALTER USER 를 직접 한다).
 - name: 앱 DB 와 사용자 만들기(없을 때만)
   ansible.builtin.command:
@@ -162,19 +160,19 @@
   changed_when: true
   when: not stack_preview_only and not in_container | bool and stack_db_state.stdout | trim != '1:1'
 
-# 전환 뒤에는 호스트 nginx 가 127.0.0.1:8080 을 놓아야 nginx 컨테이너가 게시할 수 있다(전환 스크립트가 이미 했으면 그대로).
-- name: 호스트 nginx 정지·비활성(전환 뒤)
+# 호스트에 nginx 패키지가 남아 있으면 127.0.0.1:8080 을 놓아야 nginx 컨테이너가 게시할 수 있다(없으면 그냥 지나간다).
+- name: 호스트 nginx 정지·비활성
   ansible.builtin.systemd_service:
     name: nginx
     state: stopped
     enabled: false
   failed_when: false
-  when: ml_runtime == 'docker' and not in_container | bool
+  when: not in_container | bool
 
-- name: Nginx 컨테이너(전환 뒤, ml_runtime 이 docker 일 때)
+- name: Nginx 컨테이너
   community.docker.docker_compose_v2:
     project_src: "{{ stack_dir }}"
     services: [nginx]
     state: present
     pull: missing
-  when: ml_runtime == 'docker' and not stack_preview_only and not in_container | bool
+  when: not stack_preview_only and not in_container | bool

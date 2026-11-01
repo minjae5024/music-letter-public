@@ -21,7 +21,6 @@ APP_ENV=/etc/musicletter.env
 BACKUP_ENV=/etc/musicletter-backup.env
 BANNED=/var/lib/musicletter/banned-words.txt
 MYSQL_CONTAINER=ml-mysql
-CURRENT_RELEASE=/opt/musicletter/releases/CURRENT
 LOCAL_DAYS=7
 REMOTE_DAYS=30
 
@@ -127,16 +126,10 @@ fi
 # pipefail 로 mysqldump 실패도 잡고, 압축이 온전한지와 마지막 줄(-- Dump completed)까지 확인한다.
 STAGE=dump
 TMP="$DIR/.$NAME.tmp"
-# 전환(cutover-to-docker.sh) 뒤에는 MySQL 이 컨테이너(ml-mysql)다. 루트 비밀번호는 그 컨테이너의 환경(MYSQL_ROOT_PASSWORD)에
-# 있고, 명령줄(-p)이 아니라 MYSQL_PWD 로 넘긴다(컨테이너 프로세스의 인자는 호스트 ps 에 보인다).
-# 전환 전(지금 판이 컨테이너 이미지가 아니면)에는 데이터가 아직 호스트 MySQL 에 있다. 플레이북이 이 스크립트를 먼저 깔아도
-# 빈 ml-mysql 을 백업하지 않게 호스트에서 뜬다(auth_socket, root).
-if grep -q '^ghcr\.io/' "$CURRENT_RELEASE" 2>/dev/null; then
-  docker exec "$MYSQL_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --routines --no-tablespaces musicletter' \
-    | gzip > "$TMP"
-else
-  mysqldump --single-transaction --routines --no-tablespaces musicletter | gzip > "$TMP"
-fi
+# MySQL 은 컨테이너(ml-mysql)다. 루트 비밀번호는 그 컨테이너의 환경(MYSQL_ROOT_PASSWORD)에 있고, 명령줄(-p)이 아니라
+# MYSQL_PWD 로 넘긴다(컨테이너 프로세스의 인자는 호스트 ps 에 보인다).
+docker exec "$MYSQL_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --routines --no-tablespaces musicletter' \
+  | gzip > "$TMP"
 gzip -t "$TMP"
 last="$(gzip -dc "$TMP" | tail -n 1)"
 if [[ "$last" != "-- Dump completed"* ]]; then

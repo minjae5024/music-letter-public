@@ -6,7 +6,7 @@
 #   deploy.sh <태그>    GitHub Actions 가 부른다. 태그는 커밋 12~40자리(이미지 ghcr.io/minjae5024/music-letter:<태그>).
 #                      stdin 으로 "레지스트리 사용자\n토큰\n" 을 받으면 로그인 → pull → 로그아웃한다(그 실행의 GITHUB_TOKEN,
 #                      서버에 장기 토큰을 두지 않는다). stdin 이 없으면 서버에 이미 있는 이미지만 쓴다.
-#   deploy.sh pull <태그>  이미지만 받아 둔다(슬롯·nginx 는 그대로). stdin 자격 증명은 위와 같다. 첫 전환(cutover) 전에 쓴다.
+#   deploy.sh pull <태그>  이미지만 받아 둔다(슬롯·nginx 는 그대로). stdin 자격 증명은 위와 같다.
 #   deploy.sh rollback  쉬고 있는 슬롯(바로 전 판)을 띄워 되돌린다(헬스는 통과했지만 화면이 깨졌을 때 등).
 #
 # 블루그린: 앱 컨테이너 둘(ml-app-blue 172.31.240.21:8083, ml-app-green 172.31.240.22:8084, deploy/docker/compose.yml)

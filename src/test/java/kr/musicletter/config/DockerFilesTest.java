@@ -25,7 +25,7 @@ class DockerFilesTest {
 
     private static final String COMPOSE = "deploy/docker/compose.yml";
 
-    /** DeployFilesTest 와 같은 로컬 실측(힙 밖 약 365MB)에 여유를 조금 더한 값. */
+    /** README "JVM 메모리 확인"의 로컬 실측(카드 88장 렌더 뒤 힙 밖 약 365MB)에 여유를 조금 더한 값. */
     private static final long MEASURED_OFF_HEAP_MB = 370;
 
     private static String read(String path) throws IOException {
@@ -93,8 +93,6 @@ class DockerFilesTest {
         assertThat(vars).contains("stack_first_upstream: " + shellVar(deploy, "BLUE_IP") + ":" + shellVar(deploy, "BLUE_PORT"),
                 "stack_db_host: 172.31.240.%", "stack_mysql_container: ml-mysql",
                 "stack_nginx_container: " + shellVar(deploy, "NGINX"));
-        assertThat(read("deploy/cutover-to-docker.sh")).contains("server " + shellVar(deploy, "BLUE_IP") + ":"
-                + shellVar(deploy, "BLUE_PORT") + ";");
     }
 
     @Test
@@ -115,7 +113,8 @@ class DockerFilesTest {
     @Test
     void 이미지의_JVM_힙과_실측_힙_밖_메모리가_컨테이너_상한_안에_들어간다() throws IOException {
         String dockerfile = read("Dockerfile");
-        assertThat(dockerfile).contains("\"-XX:+ExitOnOutOfMemoryError\"", "\"-XX:MaxMetaspaceSize=", "\"-Duser.timezone=UTC\"",
+        assertThat(dockerfile).contains("\"-XX:+ExitOnOutOfMemoryError\"", "\"-XX:MaxMetaspaceSize=",
+                "\"-XX:MaxDirectMemorySize=", "\"-Duser.timezone=UTC\"",
                 "\"--spring.profiles.active=prod,docker\"");
         Matcher heap = Pattern.compile("\"-Xmx(\\d+)m\"").matcher(dockerfile);
         assertThat(heap.find()).isTrue();
@@ -131,18 +130,32 @@ class DockerFilesTest {
         Duration jobs = DurationStyle.detectAndParse(
                 app.getProperty("spring.task.scheduling.shutdown.await-termination-period"));
         Duration grace = DurationStyle.detectAndParse(yaml(COMPOSE).getProperty("x-app.stop_grace_period"));
+        assertThat(app.getProperty("spring.task.scheduling.shutdown.await-termination")).isEqualTo("true");
         // 넘으면 SIGKILL 로 끝나 Redis 잡 락이 TTL 동안 남는다. deploy.sh 도 같은 시간을 준다.
         assertThat(web.plus(jobs)).isLessThan(grace);
         assertThat(read("deploy/deploy.sh")).contains("stop -t " + grace.toSeconds() + " ");
     }
 
     @Test
-    void nginx_컨테이너는_업스트림_폴더를_읽고_호스트_nginx_와_같은_헤더를_넘긴다() throws IOException {
+    void nginx_컨테이너는_업스트림_폴더를_읽고_Host_와_전달_헤더를_그대로_넘긴다() throws IOException {
         String nginx = read("deploy/docker/nginx/musicletter.conf");
         assertThat(nginx).contains("listen 8080;", "include /etc/nginx/ml/upstream.conf;", "proxy_pass http://musicletter;",
+                "proxy_http_version 1.1;",
+                // 포트까지 그대로 넘겨야 OAuth 콜백 주소(localhost:8083)가 맞는다.
                 "proxy_set_header Host $http_host;", "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
                 "proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;", "client_max_body_size 1m;",
+                // IP 원값은 앱이 해시로만 남긴다. nginx 접속 로그는 끈다.
                 "access_log off;", "proxy_max_temp_file_size 0;");
+        // 슬롯 주소는 업스트림 파일에만 있고(deploy.sh 가 바꾼다), TLS 는 Cloudflare 가 맡는다.
+        assertThat(nginx).doesNotContainPattern("(?m)^\\s*server\\s+\\d").doesNotContain("ssl", "443");
+        // 간단한 문법 검사: 중괄호 짝, 지시문 줄은 ; 또는 { } 로 끝난다.
+        assertThat(nginx.chars().filter(c -> c == '{').count()).isEqualTo(nginx.chars().filter(c -> c == '}').count());
+        for (String line : nginx.split("\n")) {
+            String s = line.strip();
+            if (!s.isEmpty() && !s.startsWith("#")) {
+                assertThat(s).as(line).matches(".*[;{]$|\\}");
+            }
+        }
         // deploy.sh(mv)·Ansible(copy)이 파일을 새 inode 로 바꾸므로 파일이 아니라 폴더를 붙여야 reload 때 nginx 가 새 내용을 본다.
         assertThat(read(COMPOSE)).contains("- /opt/musicletter/nginx-upstream:/etc/nginx/ml:ro",
                 "- ./nginx:/etc/nginx/conf.d:ro").doesNotContain("upstream.conf:/", "musicletter.conf:/");

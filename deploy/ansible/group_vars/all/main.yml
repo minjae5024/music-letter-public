@@ -4,18 +4,10 @@
 # 서버는 Tailscale 로만 접속한다. 노드 키 만료 해제(Disable key expiry)는 Tailscale 콘솔에서 본인이 한다.
 
 # ── 실행 모드 ──
-# Docker 컨테이너 시험용. true 면 systemd 서비스 조작을 건너뛰고 아래 ml_manage_* 가 모두 꺼진다.
+# Docker 컨테이너 시험용. true 면 systemd 서비스 조작을 건너뛰고 아래 ml_manage_cloudflared 가 꺼진다.
 in_container: false
-# DB 스키마·사용자, Redis ACL, cloudflared ingress 를 플레이북이 관리할지. 손으로 하려면 false.
-ml_manage_db: "{{ not in_container | bool }}"
-ml_manage_redis: "{{ not in_container | bool }}"
+# cloudflared ingress 를 플레이북이 관리할지. 손으로 하려면 false.
 ml_manage_cloudflared: "{{ not in_container | bool }}"
-# 첫 서버에는 jar 가 없어 musicletter@blue 를 enable 만 한다(첫 deploy.sh 가 띄운다). 재구성 뒤 바로 띄우려면 true.
-musicletter_start: false
-# 앱이 도는 방식. systemd: jar + musicletter@<슬롯> + 호스트 nginx·MySQL·Redis(전환 전). docker: 컨테이너 스택
-# (deploy/docker/compose.yml). 전환 날 cutover-to-docker.sh 로 옮긴 뒤 docker 로 바꾸고 플레이북을 다시 돌린다.
-# 전환 전에도 docker·stack 역할은 MySQL·Redis 컨테이너를 빈 채로 띄워 둔다(트래픽 없음).
-ml_runtime: docker
 
 # ── 설치 원본 ──
 # 서버에 넣을 파일이 있는 deploy/ 폴더(이 플레이북의 상위). 다른 사본을 쓰려면 바꾼다.
@@ -27,13 +19,8 @@ ml_required_src:
   - backup.env.example
   - musicletter.env.example
   - sudoers-musicletter.example
-  - musicletter@.service
-  - slots/blue.env
-  - slots/green.env
-  - nginx/musicletter.conf
   - alloy/config.alloy
   - alloy/secrets.env.example
-  - cutover-to-docker.sh
   - ml-sql.sh
   - docker/compose.yml
   - docker/nginx/musicletter.conf
@@ -51,12 +38,6 @@ ml_cloudflared_config: /etc/cloudflared/config.yml
 ml_cloudflared_origin: http://localhost:8080 # nginx(블루그린 전환)로 보낸다. 앱 포트로 직접 보내지 않는다
 # 블록을 쓰기 전 검사 명령(%s 가 임시 파일). 빈 값이면 검사하지 않는다.
 ml_cloudflared_validate: cloudflared tunnel --config %s ingress validate
-
-# ── 블루그린 ──
-ml_slots: [blue, green]
-ml_first_slot: blue
-# nginx 업스트림 파일의 첫 내용(파일이 없을 때만 쓴다). 그 뒤는 deploy.sh 가 활성 슬롯으로 바꾼다.
-ml_nginx_upstream_initial: "server 127.0.0.1:8083;"
 
 # ── Docker 엔진(docker 역할) ──
 # 키 주소·저장소는 Docker 문서(engine/install/ubuntu) 그대로. 지문은 Docker 가 공개한 저장소 서명 키다. 다르면 설치 전에 멈춘다.
@@ -90,24 +71,10 @@ stack_db_host: 172.31.240.%
 stack_redis_uid: 999
 stack_redis_gid: 1000
 
-# ── MySQL(홈서버에 이미 있는 8.0(2026-10 기준 8.0.46), 다른 서비스와 공유. 설치하지 않는다) ──
+# ── 앱 DB·Redis 계정(ml-mysql·ml-redis 컨테이너 안) ──
 ml_db_name: musicletter
 ml_db_user: musicletter
-# on_create: 처음 만들 때만 비밀번호를 넣는다(두 번째 실행이 바뀌지 않게). 바꾸려면 -e ml_db_update_password=always
-ml_db_update_password: on_create
-# 루트 접속. 기본은 서버의 auth_socket(sudo mysql 과 같다). TCP 로 붙일 때만 아래 셋을 채운다(시험용).
-ml_mysql_login_unix_socket: /var/run/mysqld/mysqld.sock
-ml_mysql_login_host: ""
-ml_mysql_login_user: ""
-ml_mysql_login_password: ""
-
-# ── Redis(홈서버에 이미 있는 7.0(2026-10 기준 7.0.15), 다른 서비스와 공유. 설치하지 않는다) ──
-ml_redis_host: 127.0.0.1
-ml_redis_port: 6379
-ml_redis_user: musicletter # ML_REDIS_USER. ml:* 키만 쓰는 ACL 사용자
-# ACL 을 만들 때 쓰는 관리자. default 에 비밀번호를 걸었으면 vault_ml_redis_admin_password 에 넣는다.
-ml_redis_admin_user: default
-ml_redis_admin_password: "{{ vault_ml_redis_admin_password | default('') }}"
+ml_redis_user: musicletter # ML_REDIS_USER. ml:* 키만 쓰는 ACL 사용자(redis.conf)
 
 # ── 금칙어 운영 목록(선택) ──
 # 이 PC 에서 검토한 초안(README "서버 준비": deploy/banned-words.draft.txt, 저장소에 올리지 않는다). 파일이 없으면 건너뛴다.
@@ -119,10 +86,6 @@ ml_banned_words_overwrite: false
 ml_packages_common:
   - curl # deploy.sh 헬스 확인
   - gnupg # apt 키 지문 확인
-ml_packages_app:
-  - openjdk-21-jre-headless
-  - fontconfig # CardRenderer 가 대체 글꼴로 논리 글꼴(SANS_SERIF)을 쓴다. 없으면 헤드리스 Java 가 글꼴 설정을 못 찾는다
-  - fonts-dejavu-core
 ml_packages_backup:
   - cron
   - age # 백업 암호화

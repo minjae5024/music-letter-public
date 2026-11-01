@@ -10,5 +10,3 @@
 vault_ml_db_password: "<16자 이상 무작위 값: openssl rand -base64 24>"
 # Redis ACL 사용자 musicletter 의 비밀번호(플레이북이 ML_REDIS_PASSWORD 에도 넣는다). 공백·따옴표 없이
 vault_ml_redis_password: "<16자 이상 무작위 값: openssl rand -base64 24>"
-# ACL 을 만들 때 redis-cli 가 쓰는 관리자(default) 비밀번호. default 에 비밀번호가 없으면 빈 값
-vault_ml_redis_admin_password: ""

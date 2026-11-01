@@ -22,11 +22,9 @@ Thumbs.db
 logs/
 
 # 비밀값: 실제 env 파일은 서버(/etc/musicletter.env)에만 둔다. 예시(*.env.example)만 올린다.
-# 슬롯 포트 파일(deploy/slots/blue.env·green.env)은 비밀값이 없어 올린다.
 *.env
 .env*
 !deploy/*.env.example
-!deploy/slots/*.env
 
 # Ansible: 실제 인벤토리(서버 주소)·vault(비밀값)·vault 비밀번호는 올리지 않는다. 예시(*.example.yml)만 올린다.
 deploy/ansible/inventory.yml

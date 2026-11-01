@@ -1,10 +1,10 @@
 ---
 # 확인 모드에서 Docker·비밀값이 아직 없으면(stack_preview_only) 핸들러도 건너뛴다(compose 를 부를 수 없다).
-# MySQL·Redis(그리고 전환 뒤 nginx) 컨테이너를 바뀐 compose.yml 에 맞춘다. 앱 슬롯은 profile "app" 이라 건드리지 않는다.
+# MySQL·Redis·nginx 컨테이너를 바뀐 compose.yml 에 맞춘다. 앱 슬롯은 profile "app" 이라 건드리지 않는다.
 - name: 스택 다시 맞추기
   community.docker.docker_compose_v2:
     project_src: "{{ stack_dir }}"
-    services: "{{ ['mysql', 'redis'] + (['nginx'] if ml_runtime == 'docker' else []) }}"
+    services: [mysql, redis, nginx]
     state: present
     wait: true
   when: not in_container | bool and not (stack_preview_only | default(false))
@@ -21,12 +21,12 @@
   ansible.builtin.command:
     argv: [docker, exec, "{{ stack_nginx_container }}", nginx, -t]
   changed_when: false
-  when: ml_runtime == 'docker' and not in_container | bool and not (stack_preview_only | default(false))
+  when: not in_container | bool and not (stack_preview_only | default(false))
   listen: Nginx 컨테이너 다시 읽기
 
 - name: Nginx 컨테이너 다시 읽기(reload)
   ansible.builtin.command:
     argv: [docker, exec, "{{ stack_nginx_container }}", nginx, -s, reload]
   changed_when: true
-  when: ml_runtime == 'docker' and not in_container | bool and not (stack_preview_only | default(false))
+  when: not in_container | bool and not (stack_preview_only | default(false))
   listen: Nginx 컨테이너 다시 읽기
