@@ -22,6 +22,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -32,8 +33,9 @@ import java.util.stream.Stream;
  * 편지·박스를 지우면 evict 로 그 ID의 파일을 바로 지운다(메시지·별명이 그려진 이미지를 30일 동안 남기지 않게).
  * <p>
  * 메모리: 카드는 파일 경로로 돌려주고 응답이 디스크에서 흘려 보낸다(스토리 카드 한 장이 수 MB 라 요청마다 힙에 올리면
- * 동시 요청 몇백 개로 힙이 찬다). 썸네일 받기·디코딩과 그리기는 모두 렌더 슬롯(4개) 안에서 해 힙에 동시에 올라가는
- * 이미지 수를 묶는다. 같은 카드를 동시에 부르면 한 요청만 그리고 나머지는 그 결과를 기다린다.
+ * 동시 요청 몇백 개로 힙이 찬다). 썸네일 받기(prepare)는 슬롯 밖에서, 디코딩과 그리기(draw)는 렌더 슬롯(4개) 안에서 한다.
+ * 받은 JPEG 바이트는 작고 힙을 키우는 것은 디코딩한 이미지와 그림판이라 슬롯은 그쪽만 묶고, 느린 i.ytimg.com 이 슬롯을
+ * 붙잡지 않게 한다. 같은 카드를 동시에 부르면 한 요청만 받고 그리며 나머지는 그 결과를 기다린다.
  * 슬롯이나 결과를 기다리다 시간이 지나면 BusyException(화면에는 503)을 던진다.
  */
 public class CardCache {
@@ -41,8 +43,8 @@ public class CardCache {
     static final int RENDER_SLOTS = 4;
     /** 렌더 슬롯을 기다리는 시간. 넘으면 그리지 않고 Busy. */
     private static final Duration SLOT_WAIT = Duration.ofSeconds(10);
-    /** 같은 카드를 그리는 요청을 기다리는 시간(슬롯 대기 + 썸네일 최대 4장 + 그리기). */
-    private static final Duration FOLLOWER_WAIT = Duration.ofSeconds(30);
+    /** 같은 카드를 그리는 요청을 기다리는 시간(썸네일 최대 4장 받기 20초 + 슬롯 대기 + 그리기). */
+    private static final Duration FOLLOWER_WAIT = Duration.ofSeconds(35);
 
     /** 렌더 슬롯이 모자라 지금은 그리지 못한다. */
     public static class BusyException extends RuntimeException {
@@ -70,11 +72,18 @@ public class CardCache {
         this.followerWait = followerWait;
     }
 
+    /** 준비할 것이 없는 카드(사이트 카드 등). renderer 는 렌더 슬롯 안에서 돈다. */
+    public Path getOrRender(String kind, String id, String version, Supplier<BufferedImage> renderer) {
+        return getOrRender(kind, id, version, () -> null, ignored -> renderer.get());
+    }
+
     /**
-     * 그려 둔 카드 파일. 없으면 renderer 로 그려 저장한다. renderer 는 썸네일 받기부터 그리기까지 하며 렌더 슬롯 안에서 돈다.
+     * 그려 둔 카드 파일. 없으면 prepare 로 재료(썸네일 바이트 등)를 슬롯 밖에서 받고, draw 로 렌더 슬롯 안에서 디코딩·그려
+     * 저장한다. 캐시에 있으면 prepare 도 부르지 않는다.
      * 돌려준 파일은 그사이 evict·정리로 지워질 수 있다(응답이 파일을 열기 전이면 그 요청만 실패한다).
      */
-    public Path getOrRender(String kind, String id, String version, Supplier<BufferedImage> renderer) {
+    public <T> Path getOrRender(String kind, String id, String version, Supplier<T> prepare,
+                                Function<T, BufferedImage> draw) {
         Path file = file(kind, id, version);
         if (Files.exists(file)) {
             return file;
@@ -85,7 +94,12 @@ public class CardCache {
             return await(running);
         }
         try {
-            mine.complete(render(kind, id, file, renderer));
+            // 앞서 그리던 요청이 방금 끝났으면 다시 받지 않는다.
+            if (!Files.exists(file)) {
+                T input = prepare.get();
+                render(kind, id, file, () -> draw.apply(input));
+            }
+            mine.complete(file);
             return file;
         } catch (RuntimeException e) {
             mine.completeExceptionally(e);

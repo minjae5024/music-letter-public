@@ -113,6 +113,37 @@ class CardCacheTest {
         }
     }
 
+    /** 회귀: 썸네일 받기까지 슬롯 안에서 하면 느린 i.ytimg.com 때문에 슬롯 4개가 묶여 다른 카드가 503 이 됐다. */
+    @Test
+    void 썸네일_받기가_느려도_슬롯을_잡지_않아_다른_카드는_바로_그린다() throws Exception {
+        CardCache cache = new CardCache(dir, 1_000_000, Duration.ofMillis(200), Duration.ofMillis(200));
+        CountDownLatch fetching = new CountDownLatch(CardCache.RENDER_SLOTS);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(CardCache.RENDER_SLOTS);
+        try {
+            List<Future<Path>> slow = new ArrayList<>();
+            for (int i = 0; i < CardCache.RENDER_SLOTS; i++) {
+                String id = "01J000000000000000000000S" + i;
+                slow.add(pool.submit(() -> cache.getOrRender("letter-og", id, "v1", () -> {
+                    fetching.countDown();
+                    await(release);
+                    return new byte[] {1};
+                }, bytes -> tiny())));
+            }
+            assertThat(fetching.await(5, TimeUnit.SECONDS)).isTrue();
+
+            assertThat(cache.getOrRender("letter-og", "01J0000000000000000000000A", "v1", () -> null, x -> tiny()))
+                    .isNotEmptyFile();
+            release.countDown();
+            for (Future<Path> f : slow) {
+                assertThat(f.get(5, TimeUnit.SECONDS)).isNotEmptyFile();
+            }
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+    }
+
     private static void await(CountDownLatch latch) {
         try {
             latch.await(5, TimeUnit.SECONDS);

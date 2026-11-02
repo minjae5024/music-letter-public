@@ -1,7 +1,5 @@
 package kr.musicletter.infra.card;
 
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -9,7 +7,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Locale;
-import javax.imageio.ImageIO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -27,7 +24,7 @@ public class HttpThumbnailLoader implements ThumbnailLoader {
             .build();
 
     @Override
-    public BufferedImage load(String url) {
+    public byte[] fetch(String url) {
         if (!isYoutubeImage(url)) {
             return null;
         }
@@ -37,7 +34,7 @@ public class HttpThumbnailLoader implements ThumbnailLoader {
             if (response.statusCode() != 200) {
                 return null;
             }
-            return ImageIO.read(new ByteArrayInputStream(response.body()));
+            return response.body();
         } catch (IOException | IllegalArgumentException e) {
             log.debug("thumbnail fetch failed: {}", e.getClass().getSimpleName());
             return null;

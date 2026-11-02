@@ -7,6 +7,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import kr.musicletter.app.common.Exceptions;
 import kr.musicletter.app.common.Times;
@@ -30,8 +31,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 유튜브 정책: 30일 지난 영상 정보와 삭제·비공개로 지워진 영상 정보는 쓰지 않고, 그때는 유튜브 표시도 하지 않는다.
  * 썸네일은 API가 준 주소(maxres, 없으면 medium)만 쓰고 자르지 않는다. 박스 스토리에는 유튜브 데이터를 넣지 않는다.
  * DB 커넥션: 짧은 읽기 트랜잭션에서 그릴 값(record)만 만들고 끝낸다. 썸네일 받기(최대 연결 2초 + 응답 3초)와
- * 그리기는 트랜잭션 밖에서 한다(느린 i.ytimg.com 이 풀을 묶지 않게). 둘 다 CardCache 의 렌더 슬롯 안에서 돌아
- * 디코딩한 썸네일이 힙에 한꺼번에 쌓이지 않는다. 카드는 캐시 파일 경로로 돌려주고 응답이 디스크에서 흘려 보낸다.
+ * 그리기는 트랜잭션 밖에서 한다(느린 i.ytimg.com 이 풀을 묶지 않게). 썸네일 받기는 렌더 슬롯 밖에서(느린 i.ytimg.com 이
+ * 슬롯도 묶지 않게), 디코딩과 그리기는 CardCache 의 렌더 슬롯 안에서 해 디코딩한 썸네일이 힙에 한꺼번에 쌓이지 않는다.
+ * 카드는 캐시 파일 경로로 돌려주고 응답이 디스크에서 흘려 보낸다.
  */
 @Service
 public class CardService {
@@ -134,11 +136,13 @@ public class CardService {
     private Path renderLetter(LetterSpec spec) {
         return render(spec.kind(), spec.id(), spec.version(), () -> {
             long start = System.nanoTime();
-            BufferedImage thumb = spec.thumbnailUrl() == null ? null : thumbnails.load(spec.thumbnailUrl());
+            return new Fetched<>(spec.thumbnailUrl() == null ? null : thumbnails.fetch(spec.thumbnailUrl()), start);
+        }, fetched -> {
+            BufferedImage thumb = thumbnails.decode(fetched.data());
             CardRenderer.LetterCard card = new CardRenderer.LetterCard(spec.title(), spec.artist(), spec.message(),
                     spec.nickname(), spec.boxTitle(), thumb, siteHost, spec.youtube(), spec.dateText(), spec.seqNo());
             BufferedImage img = spec.format() == LetterFormat.OG ? renderer.letterOg(card) : renderer.letterStory(card);
-            metrics.cardRendered(spec.kind(), System.nanoTime() - start);
+            metrics.cardRendered(spec.kind(), System.nanoTime() - fetched.startNanos());
             return img;
         });
     }
@@ -201,9 +205,18 @@ public class CardService {
     private Path renderBox(BoxSpec spec) {
         return render(spec.kind(), spec.id(), spec.version(), () -> {
             long start = System.nanoTime();
-            List<BufferedImage> thumbs = new ArrayList<>();
+            List<byte[]> files = new ArrayList<>();
             for (String url : spec.thumbnailUrls()) {
-                BufferedImage t = thumbnails.load(url);
+                byte[] f = thumbnails.fetch(url);
+                if (f != null) {
+                    files.add(f);
+                }
+            }
+            return new Fetched<>(files, start);
+        }, fetched -> {
+            List<BufferedImage> thumbs = new ArrayList<>();
+            for (byte[] f : fetched.data()) {
+                BufferedImage t = thumbnails.decode(f);
                 if (t != null) {
                     thumbs.add(t);
                 }
@@ -211,7 +224,7 @@ public class CardService {
             CardRenderer.BoxCard card = new CardRenderer.BoxCard(spec.title(), spec.description(), spec.letterCount(),
                     thumbs, spec.sealed(), spec.sealUntilText(), siteHost, spec.linkText());
             BufferedImage img = BOX_OG.equals(spec.kind()) ? renderer.boxOg(card) : renderer.boxStory(card);
-            metrics.cardRendered(spec.kind(), System.nanoTime() - start);
+            metrics.cardRendered(spec.kind(), System.nanoTime() - fetched.startNanos());
             return img;
         });
     }
@@ -227,13 +240,22 @@ public class CardService {
     }
 
     public Path siteCard() {
-        return render("site-og", "site", "v1", () -> renderer.siteOg(siteHost));
+        return render("site-og", "site", "v1", () -> new Fetched<>(null, System.nanoTime()),
+                ignored -> renderer.siteOg(siteHost));
     }
 
-    /** 캐시에 있으면 그 파일, 없으면 그린다. 렌더 슬롯이 모자라면 503 으로 다시 시도하게 한다. */
-    private Path render(String kind, String id, String version, Supplier<BufferedImage> draw) {
+    /** 슬롯 밖에서 받아 둔 썸네일 바이트와 받기 시작한 시각(렌더 시간 지표는 받기부터 잰다). */
+    private record Fetched<T>(T data, long startNanos) {
+    }
+
+    /**
+     * 캐시에 있으면 그 파일, 없으면 fetch(슬롯 밖) 뒤 draw(슬롯 안)로 그린다.
+     * 렌더 슬롯이 모자라면 503 으로 다시 시도하게 한다.
+     */
+    private <T> Path render(String kind, String id, String version, Supplier<Fetched<T>> fetch,
+                            Function<Fetched<T>, BufferedImage> draw) {
         try {
-            return cache.getOrRender(kind, id, version, draw);
+            return cache.getOrRender(kind, id, version, fetch, draw);
         } catch (CardCache.BusyException e) {
             metrics.cardBusy(kind);
             throw new Exceptions.UserFacingException(HttpStatus.SERVICE_UNAVAILABLE, "CARD_BUSY", BUSY_MESSAGE);
