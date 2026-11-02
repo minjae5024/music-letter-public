@@ -68,8 +68,8 @@ class CardRenderIntegrationTest extends IntegrationTest {
         CardService service = new CardService(boxes, letters, renderer, new CardCache(dir, 50_000_000), recording,
                 metrics, clock, props, txManager);
 
-        assertThat(service.publicLetterCard(letter.getPublicId(), CardService.LetterFormat.OG)).isNotEmpty();
-        assertThat(service.boxCard(box.getSlug())).isNotEmpty();
+        assertThat(service.publicLetterCard(letter.getPublicId(), CardService.LetterFormat.OG)).isNotEmptyFile();
+        assertThat(service.boxCard(box.getSlug())).isNotEmptyFile();
         assertThat(inTransaction).hasSize(2).containsOnly(false);
 
         service.publicLetterCard(letter.getPublicId(), CardService.LetterFormat.OG);

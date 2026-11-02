@@ -16,7 +16,12 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -25,54 +30,112 @@ import java.util.stream.Stream;
  * 레이아웃 판(CardRenderer.LAYOUT)을 올리면 배포 뒤 첫 요청에서 새로 그린다.
  * 같은 ID의 옛 버전은 새 버전을 쓸 때 지운다. 30일 넘은 파일과 용량 초과분은 정리 잡이 지운다(유튜브 30일 규칙).
  * 편지·박스를 지우면 evict 로 그 ID의 파일을 바로 지운다(메시지·별명이 그려진 이미지를 30일 동안 남기지 않게).
- * 썸네일은 렌더 슬롯을 잡기 전에 받도록 find(캐시 확인)와 getOrRender(그리기)를 나눠 쓴다.
+ * <p>
+ * 메모리: 카드는 파일 경로로 돌려주고 응답이 디스크에서 흘려 보낸다(스토리 카드 한 장이 수 MB 라 요청마다 힙에 올리면
+ * 동시 요청 몇백 개로 힙이 찬다). 썸네일 받기·디코딩과 그리기는 모두 렌더 슬롯(4개) 안에서 해 힙에 동시에 올라가는
+ * 이미지 수를 묶는다. 같은 카드를 동시에 부르면 한 요청만 그리고 나머지는 그 결과를 기다린다.
+ * 슬롯이나 결과를 기다리다 시간이 지나면 BusyException(화면에는 503)을 던진다.
  */
 public class CardCache {
 
-    private final Path dir;
-    private final long maxBytes;
-    private final Semaphore renderSlots = new Semaphore(4);
+    static final int RENDER_SLOTS = 4;
+    /** 렌더 슬롯을 기다리는 시간. 넘으면 그리지 않고 Busy. */
+    private static final Duration SLOT_WAIT = Duration.ofSeconds(10);
+    /** 같은 카드를 그리는 요청을 기다리는 시간(슬롯 대기 + 썸네일 최대 4장 + 그리기). */
+    private static final Duration FOLLOWER_WAIT = Duration.ofSeconds(30);
 
-    public CardCache(Path dir, long maxBytes) {
-        this.dir = dir;
-        this.maxBytes = maxBytes;
-    }
+    /** 렌더 슬롯이 모자라 지금은 그리지 못한다. */
+    public static class BusyException extends RuntimeException {
 
-    /** 이미 그려 둔 카드가 있으면 그 바이트, 없으면 null. */
-    public byte[] find(String kind, String id, String version) {
-        Path file = file(kind, id, version);
-        try {
-            return Files.exists(file) ? Files.readAllBytes(file) : null;
-        } catch (IOException e) {
-            return null;
+        BusyException() {
+            super("card render busy");
         }
     }
 
-    /** 같은 슬롯 안에서 다시 확인하고, 없으면 그린다. renderer 는 받아 둔 썸네일로 그리기만 한다. */
-    public byte[] getOrRender(String kind, String id, String version, Supplier<BufferedImage> renderer) {
-        Path kindDir = dir.resolve(safe(kind));
+    private final Path dir;
+    private final long maxBytes;
+    private final Semaphore renderSlots = new Semaphore(RENDER_SLOTS);
+    private final ConcurrentHashMap<Path, CompletableFuture<Path>> inFlight = new ConcurrentHashMap<>();
+    private final Duration slotWait;
+    private final Duration followerWait;
+
+    public CardCache(Path dir, long maxBytes) {
+        this(dir, maxBytes, SLOT_WAIT, FOLLOWER_WAIT);
+    }
+
+    CardCache(Path dir, long maxBytes, Duration slotWait, Duration followerWait) {
+        this.dir = dir;
+        this.maxBytes = maxBytes;
+        this.slotWait = slotWait;
+        this.followerWait = followerWait;
+    }
+
+    /**
+     * 그려 둔 카드 파일. 없으면 renderer 로 그려 저장한다. renderer 는 썸네일 받기부터 그리기까지 하며 렌더 슬롯 안에서 돈다.
+     * 돌려준 파일은 그사이 evict·정리로 지워질 수 있다(응답이 파일을 열기 전이면 그 요청만 실패한다).
+     */
+    public Path getOrRender(String kind, String id, String version, Supplier<BufferedImage> renderer) {
         Path file = file(kind, id, version);
+        if (Files.exists(file)) {
+            return file;
+        }
+        CompletableFuture<Path> mine = new CompletableFuture<>();
+        CompletableFuture<Path> running = inFlight.putIfAbsent(file, mine);
+        if (running != null) {
+            return await(running);
+        }
+        try {
+            mine.complete(render(kind, id, file, renderer));
+            return file;
+        } catch (RuntimeException e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            inFlight.remove(file, mine);
+        }
+    }
+
+    private Path render(String kind, String id, Path file, Supplier<BufferedImage> renderer) {
+        try {
+            if (!renderSlots.tryAcquire(slotWait.toMillis(), TimeUnit.MILLISECONDS)) {
+                throw new BusyException();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new BusyException();
+        }
         try {
             if (Files.exists(file)) {
-                return Files.readAllBytes(file);
+                return file;
             }
-            renderSlots.acquireUninterruptibly();
-            try {
-                if (Files.exists(file)) {
-                    return Files.readAllBytes(file);
-                }
-                byte[] png = CardRenderer.png(renderer.get());
-                Files.createDirectories(kindDir);
-                deleteOtherVersions(kindDir, safe(id) + "-", file);
-                Path tmp = Files.createTempFile(kindDir, "render-", ".tmp");
-                Files.write(tmp, png);
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-                return png;
-            } finally {
-                renderSlots.release();
-            }
+            byte[] png = CardRenderer.png(renderer.get());
+            Path kindDir = dir.resolve(safe(kind));
+            Files.createDirectories(kindDir);
+            deleteOtherVersions(kindDir, safe(id) + "-", file);
+            Path tmp = Files.createTempFile(kindDir, "render-", ".tmp");
+            Files.write(tmp, png);
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            return file;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
+        } finally {
+            renderSlots.release();
+        }
+    }
+
+    private Path await(CompletableFuture<Path> running) {
+        try {
+            return running.get(followerWait.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new BusyException();
+        } catch (TimeoutException e) {
+            throw new BusyException();
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof RuntimeException r) {
+                throw r;
+            }
+            throw new IllegalStateException(e.getCause());
         }
     }
 

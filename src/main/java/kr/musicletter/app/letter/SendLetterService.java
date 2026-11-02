@@ -38,10 +38,10 @@ import org.springframework.util.StringUtils;
 
 /**
  * 편지 전송.
- * 1 멱등 키 → 2 박스(닫힘·정지 410, 주인이 받기를 멈췄으면 409) → 3 차단된 발신자(주인 차단·관리자 차단)는
- * "유령 성공" → 4 발신 제한과 봇 확인(아래) → 5 메시지 필터 → 6 노래: 직접 적은 제목·가수면 같은 필터, 검색·링크면 영상 확인
- * (외부 호출, 트랜잭션 밖) → 7 짧은 트랜잭션(박스 행 잠금 → n통째 → 저장 → 알림 아웃박스 → 이벤트)
- * → 8 커밋 뒤 하루 카운터·쿨다운·전체 분당 카운터.
+ * 1 멱등 키 → 2 박스(닫힘·정지 410, 주인이 받기를 멈췄으면 409) → 3 발신 제한과 봇 확인(아래) → 4 메시지 필터
+ * → 5 노래: 직접 적은 제목·가수면 같은 필터, 검색·링크면 영상 확인(외부 호출, 트랜잭션 밖)
+ * → 6 쿨다운 자리·하루 카운터·전체 분당 카운터를 원자적으로 잡기 → 7 차단된 발신자(주인 차단·관리자 차단)는
+ * "유령 성공" → 8 짧은 트랜잭션(박스 행 잠금 → n통째 → 저장 → 알림 아웃박스 → 이벤트). 저장에 실패하면 6을 되돌린다.
  * 순번이 uk_letter_box_seq 에 걸리면(letter_count 가 실제보다 작아진 경우) letter_count 를 가장 큰 순번에 맞추고
  * 한 번 다시 저장한다. 이 자가 복구가 돌면 운영 알림을 보낸다.
  * <p>
@@ -109,8 +109,12 @@ public class SendLetterService {
                               String userAgent, String clientIp, String turnstileToken) {
     }
 
+    /**
+     * hasPublished 는 박스에 공개된 노래가 있는지(완료 화면의 "공개된 노래 보기"). letter 는 완료 화면 타일에 그릴 편지로,
+     * 차단된 발신자에게는 저장하지 않은 편지다(그래서 다시 조회하지 않고 이 값으로 그린다).
+     */
     public record SendOutcome(String slug, String letterPublicId, int seq, boolean sealed, Instant sealUntil,
-                              String boxTitle) {
+                              String boxTitle, boolean hasPublished, Letter letter) {
     }
 
     public SendOutcome send(SendCommand cmd) {
@@ -126,19 +130,7 @@ public class SendLetterService {
         requireReceiving(box);
         Instant now = clock.instant();
 
-        // 3. 차단된 발신자(주인 차단·관리자 차단): 성공처럼 보이되 저장·알림 없음(차단 사실을 알리지 않는다).
-        boolean blockedByOwner = box.getMemberId() != null && cmd.senderTokenHash() != null
-                && blocks.existsByMemberIdAndSenderTokenHash(box.getMemberId(), cmd.senderTokenHash());
-        boolean bannedByAdmin = !blockedByOwner && cmd.senderTokenHash() != null
-                && bans.existsBySenderTokenHashAndExpiresAtAfter(cmd.senderTokenHash(), now);
-        if (blockedByOwner || bannedByAdmin) {
-            events.record(EventType.BLOCKED_DROP, box.getId(), null, cmd.senderTokenHash(),
-                    Map.of("scope", blockedByOwner ? "owner" : "admin"));
-            return new SendOutcome(box.getSlug(), ids.ulid(now), box.getLetterCount() + 1, box.isSealed(now),
-                    box.getSealUntil(), box.getTitle());
-        }
-
-        // 4. 발신 제한과 봇 확인
+        // 3. 발신 제한과 봇 확인
         boolean challengeOn = turnstile.enabled();
         RateLimiter.SendCheck limitCheck = rateLimiter.inspectSend(cmd.senderTokenHash(), cmd.ipHash(), box.getId(),
                 now, challengeOn);
@@ -152,7 +144,7 @@ public class SendLetterService {
             requireHuman(cmd, box, liftable);
         }
 
-        // 5. 메시지·별명 필터
+        // 4. 메시지·별명 필터
         MessagePolicy.Result check = messagePolicy.check(cmd.message(), cmd.nickname(), cmd.showNickname());
         if (!check.ok()) {
             events.record(EventType.FILTER_BLOCKED, box.getId(), null, cmd.senderTokenHash(),
@@ -161,7 +153,7 @@ public class SendLetterService {
             throw Exceptions.badRequest("FILTER_" + check.rule().toUpperCase(), check.userMessage());
         }
 
-        // 6. 노래: 직접 적은 제목·가수는 필터만, 검색·링크로 고른 영상은 확인(트랜잭션 밖)
+        // 5. 노래: 직접 적은 제목·가수는 필터만, 검색·링크로 고른 영상은 확인(트랜잭션 밖)
         LetterSource source = resolveSource(cmd);
         MessagePolicy.SongResult typed = null;
         VideoInfo video = null;
@@ -181,25 +173,59 @@ public class SendLetterService {
             catalog.requireSendable(video);
         }
 
-        // 7. 저장
+        // 6. 쿨다운 자리와 하루·전체 한도를 원자적으로 잡는다. 같은 순간에 몰린 요청은 여기서 하나만 지나간다.
+        Optional<RateLimiter.Rule> reserved = rateLimiter.reserveSend(cmd.senderTokenHash(), cmd.ipHash(), box.getId(),
+                now, cmd.submitKey(), liftable == null);
+        if (reserved.isPresent()) {
+            // 같은 보내기를 두 번 누른 경우: 먼저 간 요청이 저장했으면 그 결과를 돌려준다.
+            Optional<Letter> first = reserved.get() == RateLimiter.Rule.SENDER_COOLDOWN
+                    ? letters.findBySubmitKey(cmd.submitKey()) : Optional.empty();
+            if (first.isPresent()) {
+                return outcomeOf(first.get());
+            }
+            throw rateLimited(reserved.get(), box, cmd);
+        }
+
+        // 7. 차단된 발신자(주인 차단·관리자 차단): 성공처럼 보이되 저장·알림 없음(차단 사실을 알리지 않는다).
+        // 제한·봇 확인·필터를 다른 발신자와 똑같이 거친 뒤라 응답만으로는 차단을 알 수 없고, 한도도 그대로 쓴다.
+        boolean blockedByOwner = box.getMemberId() != null && cmd.senderTokenHash() != null
+                && blocks.existsByMemberIdAndSenderTokenHash(box.getMemberId(), cmd.senderTokenHash());
+        boolean bannedByAdmin = !blockedByOwner && cmd.senderTokenHash() != null
+                && bans.existsBySenderTokenHashAndExpiresAtAfter(cmd.senderTokenHash(), now);
+        if (blockedByOwner || bannedByAdmin) {
+            events.record(EventType.BLOCKED_DROP, box.getId(), null, cmd.senderTokenHash(),
+                    Map.of("scope", blockedByOwner ? "owner" : "admin"));
+            Letter ghost = newLetter(box, box.getLetterCount() + 1, cmd, source, video, typed, check, now);
+            return new SendOutcome(box.getSlug(), ghost.getPublicId(), ghost.getSeqNo(), box.isSealed(now),
+                    box.getSealUntil(), box.getTitle(), box.getPublishedCount() > 0, ghost);
+        }
+
+        // 8. 저장. 실패하면 6에서 센 것을 되돌린다.
         SendOutcome outcome;
         VideoInfo chosenVideo = video;
         MessagePolicy.SongResult chosenSong = typed;
+        boolean saved = false;
         try {
-            outcome = tx.execute(s -> persist(box.getId(), cmd, source, chosenVideo, chosenSong, check, now));
-        } catch (DataIntegrityViolationException e) {
-            Optional<Letter> same = letters.findBySubmitKey(cmd.submitKey());
-            if (same.isPresent()) {
-                return outcomeOf(same.get());
+            try {
+                outcome = tx.execute(s -> persist(box.getId(), cmd, source, chosenVideo, chosenSong, check, now));
+            } catch (DataIntegrityViolationException e) {
+                Optional<Letter> same = letters.findBySubmitKey(cmd.submitKey());
+                if (same.isPresent()) {
+                    return outcomeOf(same.get());
+                }
+                if (!isSeqConflict(e)) {
+                    throw e;
+                }
+                outcome = retryAfterSeqResync(box, cmd, source, chosenVideo, chosenSong, check, now);
             }
-            if (!isSeqConflict(e)) {
-                throw e;
+            saved = true;
+        } finally {
+            if (!saved) {
+                rateLimiter.releaseSend(cmd.senderTokenHash(), cmd.ipHash(), box.getId(), now, cmd.submitKey());
             }
-            outcome = retryAfterSeqResync(box, cmd, source, chosenVideo, chosenSong, check, now);
         }
 
-        // 8. 커밋 뒤
-        rateLimiter.recordSend(cmd.senderTokenHash(), cmd.ipHash(), box.getId(), now);
+        // 9. 커밋 뒤
         metrics.letterSent();
         if (video != null) {
             watchPromotion(video.videoId(), now);
@@ -292,13 +318,7 @@ public class SendLetterService {
         requireReceiving(box);
         int seq = box.nextSeq();
         boolean sealed = box.isSealed(now);
-        String ua = cmd.userAgent() == null ? null
-                : (cmd.userAgent().length() > 200 ? cmd.userAgent().substring(0, 200) : cmd.userAgent());
-        Letter letter = video == null
-                ? Letter.receiveText(ids.ulid(now), box.getId(), seq, cmd.submitKey(), song.title(), song.artist(),
-                check.message(), check.nickname(), cmd.senderTokenHash(), cmd.ipHash(), ua, now)
-                : Letter.receive(ids.ulid(now), box.getId(), seq, cmd.submitKey(), video.toSnapshot(),
-                check.message(), check.nickname(), source, cmd.senderTokenHash(), cmd.ipHash(), ua, now);
+        Letter letter = newLetter(box, seq, cmd, source, video, song, check, now);
         letters.saveAndFlush(letter);
         Member owner = box.getMemberId() == null ? null : members.findById(box.getMemberId()).orElse(null);
         notifications.letterReceived(owner, box, letter, sealed, now);
@@ -308,13 +328,26 @@ public class SendLetterService {
         meta.put("sealed", sealed);
         meta.put("seq", seq);
         events.record(EventType.LETTER_SENT, box.getId(), null, cmd.senderTokenHash(), meta);
-        return new SendOutcome(box.getSlug(), letter.getPublicId(), seq, sealed, box.getSealUntil(), box.getTitle());
+        return new SendOutcome(box.getSlug(), letter.getPublicId(), seq, sealed, box.getSealUntil(), box.getTitle(),
+                box.getPublishedCount() > 0, letter);
+    }
+
+    /** 저장할 편지(차단된 발신자에게는 저장하지 않고 보여 주기만 할 편지)를 만든다. */
+    private Letter newLetter(MusicBox box, int seq, SendCommand cmd, LetterSource source, VideoInfo video,
+                             MessagePolicy.SongResult song, MessagePolicy.Result check, Instant now) {
+        String ua = cmd.userAgent() == null ? null
+                : (cmd.userAgent().length() > 200 ? cmd.userAgent().substring(0, 200) : cmd.userAgent());
+        return video == null
+                ? Letter.receiveText(ids.ulid(now), box.getId(), seq, cmd.submitKey(), song.title(), song.artist(),
+                check.message(), check.nickname(), cmd.senderTokenHash(), cmd.ipHash(), ua, now)
+                : Letter.receive(ids.ulid(now), box.getId(), seq, cmd.submitKey(), video.toSnapshot(),
+                check.message(), check.nickname(), source, cmd.senderTokenHash(), cmd.ipHash(), ua, now);
     }
 
     private SendOutcome outcomeOf(Letter letter) {
         MusicBox box = boxes.findById(letter.getBoxId()).orElseThrow();
         return new SendOutcome(box.getSlug(), letter.getPublicId(), letter.getSeqNo(), box.isSealed(clock.instant()),
-                box.getSealUntil(), box.getTitle());
+                box.getSealUntil(), box.getTitle(), box.getPublishedCount() > 0, letter);
     }
 
     /** 전체 분당 한도와 박스 하루 한도는 한 사람이 채우고 있을 수 있어 운영 알림을 보낸다(종류마다 1시간에 1번). */

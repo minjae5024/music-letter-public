@@ -1,6 +1,7 @@
 package kr.musicletter.infra.redis;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -18,6 +19,36 @@ public class RedisCounters {
             "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end",
             Long.class);
 
+    /**
+     * KEYS[1] 자리 잡기 키, KEYS[2..] 카운터. ARGV[1] 자리 값, ARGV[2] 자리 만료(초), ARGV[3..] 카운터마다 한도·만료(초) 쌍.
+     * 한도가 음수면 그 카운터는 보지 않고 세기만 한다.
+     */
+    private static final DefaultRedisScript<Long> RESERVE = new DefaultRedisScript<>(
+            "if not redis.call('SET', KEYS[1], ARGV[1], 'NX', 'EX', ARGV[2]) then return 1 end "
+                    + "for i = 2, #KEYS do "
+                    + "  local limit = tonumber(ARGV[2 * i - 1]) "
+                    + "  if limit >= 0 and tonumber(redis.call('GET', KEYS[i]) or '0') >= limit then "
+                    + "    redis.call('DEL', KEYS[1]) return i end "
+                    + "end "
+                    + "for i = 2, #KEYS do "
+                    + "  if redis.call('INCR', KEYS[i]) == 1 then redis.call('EXPIRE', KEYS[i], ARGV[2 * i]) end "
+                    + "end "
+                    + "return 0",
+            Long.class);
+
+    /** RESERVE 를 되돌린다. 그사이 만료된 카운터는 만들지 않는다(만료 없는 -1 이 남지 않게). */
+    private static final DefaultRedisScript<Long> RELEASE = new DefaultRedisScript<>(
+            "if redis.call('GET', KEYS[1]) == ARGV[1] then redis.call('DEL', KEYS[1]) end "
+                    + "for i = 2, #KEYS do "
+                    + "  if redis.call('EXISTS', KEYS[i]) == 1 then redis.call('DECR', KEYS[i]) end "
+                    + "end "
+                    + "return 0",
+            Long.class);
+
+    /** 카운터 하나의 한도와 만료. limit 이 음수면 세기만 한다. */
+    public record Bounded(String key, long limit, Duration ttl) {
+    }
+
     private final StringRedisTemplate redis;
 
     public RedisCounters(StringRedisTemplate redis) {
@@ -31,6 +62,33 @@ public class RedisCounters {
     public long incrementBy(String key, long delta, Duration ttl) {
         Long v = redis.execute(INCR_BY_WITH_TTL, List.of(key), String.valueOf(delta), String.valueOf(ttl.toSeconds()));
         return v == null ? 0 : v;
+    }
+
+    /**
+     * 자리 잡기와 한도 확인·증가를 한 번에 한다. 0 이면 잡았고, 1 이면 자리가 이미 잡혀 있고,
+     * 2 이상이면 counters 의 (반환값 - 2)번째 카운터가 한도에 닿았다. 잡지 못하면 아무것도 바꾸지 않는다.
+     */
+    public long reserve(String holdKey, String holder, Duration holdTtl, List<Bounded> counters) {
+        List<String> keys = new ArrayList<>();
+        List<String> args = new ArrayList<>();
+        keys.add(holdKey);
+        args.add(holder);
+        args.add(String.valueOf(holdTtl.toSeconds()));
+        for (Bounded c : counters) {
+            keys.add(c.key());
+            args.add(String.valueOf(c.limit()));
+            args.add(String.valueOf(c.ttl().toSeconds()));
+        }
+        Long v = redis.execute(RESERVE, keys, args.toArray());
+        return v == null ? 0 : v;
+    }
+
+    /** reserve 로 잡은 자리를 놓고 센 카운터를 하나씩 되돌린다. 자리 값이 holder 일 때만 자리를 지운다. */
+    public void release(String holdKey, String holder, List<String> counterKeys) {
+        List<String> keys = new ArrayList<>();
+        keys.add(holdKey);
+        keys.addAll(counterKeys);
+        redis.execute(RELEASE, keys, holder);
     }
 
     public long decrement(String key) {

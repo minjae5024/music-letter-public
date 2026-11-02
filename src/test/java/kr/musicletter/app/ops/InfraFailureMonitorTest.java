@@ -89,7 +89,7 @@ class InfraFailureMonitorTest {
         for (int minute = 0; minute < 120; minute++) {
             for (int i = 0; i < 3; i++) {
                 assertThat(limiter.checkSend("token-" + i, "ip", 1L, clock.instant())).isEmpty();
-                limiter.recordSend("token-" + i, "ip", 1L, clock.instant());
+                limiter.reserveSend("token-" + i, "ip", 1L, clock.instant(), "submit-" + i, true);
                 clock.advance(Duration.ofSeconds(1));
             }
             clock.advance(Duration.ofSeconds(57));

@@ -12,7 +12,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 발신 제한. IP 분당 제한은 시도마다 세고, 하루 제한·쿨다운·전체 분당 제한은 저장에 성공한 뒤에 센다.
+ * 발신 제한. IP 분당 제한은 시도마다 세고, 하루 제한·쿨다운·전체 분당 제한은 필터·영상 확인을 통과한 뒤
+ * 저장 직전에 원자적으로 확인하고 센다(reserveSend). 저장에 실패하면 되돌린다(releaseSend).
  * 전체 분당 제한을 시도마다 세면 필터에 걸리는 글만 몰아 보내도 모든 사람의 보내기가 막히기 때문이다.
  * 봇 확인(Turnstile)이 켜져 있으면 IP 제한은 확인을 통과한 보내기에 한해 풀 수 있다(공용 와이파이 오탐).
  * 쿠키 기준(쿨다운·발신자 하루)·박스·전체 제한은 풀지 않는다.
@@ -28,6 +29,9 @@ public class RateLimiter {
     private static final Duration MINUTE_TTL = Duration.ofMinutes(2);
     /** 봇 확인을 한 번 통과한 발신자 토큰은 이 기간 동안 "새 토큰"으로 보지 않는다. */
     static final Duration HUMAN_PASS_TTL = Duration.ofDays(30);
+    /** reserveSend 의 반환값(1 쿨다운 자리, 2.. 카운터 순서)에 맞춘 규칙. */
+    private static final List<Rule> RESERVE_RULES = List.of(Rule.SENDER_COOLDOWN, Rule.SENDER_BOX_DAILY,
+            Rule.IP_BOX_DAILY, Rule.BOX_DAILY, Rule.GLOBAL_PER_MINUTE);
 
     public enum Rule {
         SENDER_COOLDOWN("조금 뒤에 다시 보내 주세요."),
@@ -37,6 +41,7 @@ public class RateLimiter {
         IP_BOX_DAILY("이 박스에는 이 네트워크에서 오늘 더 보낼 수 없어요."),
         BOX_DAILY("이 박스는 오늘 받을 수 있는 편지를 모두 받았어요. 내일 다시 보내 주세요."),
         IP_SEARCH_PER_MINUTE("검색을 너무 자주 했어요. 1분 뒤에 다시 시도해 주세요."),
+        IP_BOX_VIEW_PER_MINUTE("요청이 너무 많아요. 1분 뒤에 다시 시도해 주세요."),
         REPORT_PER_MINUTE("신고를 너무 자주 했어요. 잠시 뒤에 다시 시도해 주세요."),
         MEMBER_REPORT_DAILY("신고는 하루 %d건까지 할 수 있어요. 더 알릴 편지가 있으면 문의 메일로 보내 주세요."),
         BEACON_PER_MINUTE("too many events"),
@@ -154,14 +159,33 @@ public class RateLimiter {
         }
     }
 
-    /** 저장에 성공한 뒤 하루 카운터·쿨다운·전체 분당 카운터를 기록한다. */
-    public void recordSend(String tokenHash, String ipHash, long boxId, Instant now) {
+    /**
+     * 저장 직전에 쿨다운 자리를 잡고 하루 카운터·전체 분당 카운터를 한 번에(Lua) 확인하고 센다.
+     * inspectSend 는 읽기만 해서 같은 순간에 들어온 요청들이 모두 통과할 수 있다. 여기서 한 요청만 자리를 잡고,
+     * 한도에 닿으면 아무것도 세지 않고 그 규칙을 돌려준다. 저장에 실패하면 releaseSend 로 되돌린다.
+     * enforceIpBox 가 false 면(봇 확인으로 IP 제한을 풀어 줌) IP→박스 하루 카운터는 세기만 한다.
+     */
+    public Optional<Rule> reserveSend(String tokenHash, String ipHash, long boxId, Instant now, String holder,
+                                      boolean enforceIpBox) {
         try {
-            counters.set(cooldownKey(tokenHash), "1", Duration.ofSeconds(limits.senderCooldownSec()));
-            counters.increment(senderBoxKey(tokenHash, boxId, now), DAY_TTL);
-            counters.increment(ipBoxKey(ipHash, boxId, now), DAY_TTL);
-            counters.increment(boxKey(boxId, now), DAY_TTL);
-            counters.increment(globalKey(now), MINUTE_TTL);
+            long r = counters.reserve(cooldownKey(tokenHash), holder, Duration.ofSeconds(limits.senderCooldownSec()),
+                    List.of(new RedisCounters.Bounded(senderBoxKey(tokenHash, boxId, now), limits.senderBoxDaily(), DAY_TTL),
+                            new RedisCounters.Bounded(ipBoxKey(ipHash, boxId, now),
+                                    enforceIpBox ? limits.ipBoxDaily() : -1, DAY_TTL),
+                            new RedisCounters.Bounded(boxKey(boxId, now), limits.boxDaily(), DAY_TTL),
+                            new RedisCounters.Bounded(globalKey(now), limits.globalSendPerMin(), MINUTE_TTL)));
+            return r == 0 ? Optional.empty() : Optional.of(RESERVE_RULES.get((int) r - 1));
+        } catch (RuntimeException e) {
+            failOpen(e);
+            return Optional.empty();
+        }
+    }
+
+    /** reserveSend 로 센 것을 되돌린다(필터·영상 확인이 아니라 저장 단계에서 실패했을 때). */
+    public void releaseSend(String tokenHash, String ipHash, long boxId, Instant now, String holder) {
+        try {
+            counters.release(cooldownKey(tokenHash), holder, List.of(senderBoxKey(tokenHash, boxId, now),
+                    ipBoxKey(ipHash, boxId, now), boxKey(boxId, now), globalKey(now)));
         } catch (RuntimeException e) {
             failOpen(e);
         }
@@ -174,6 +198,16 @@ public class RateLimiter {
         } catch (RuntimeException e) {
             failOpen(e);
             return true;
+        }
+    }
+
+    /** 분당 횟수를 하나 세고 이번이 몇 번째인지 돌려준다(한도가 여럿일 때). Redis 가 죽었으면 0. */
+    public long countPerMinute(String bucket, String subject, Instant now) {
+        try {
+            return counters.increment("ml:rl:" + bucket + ":" + subject + ":" + minute(now), MINUTE_TTL);
+        } catch (RuntimeException e) {
+            failOpen(e);
+            return 0;
         }
     }
 

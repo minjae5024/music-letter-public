@@ -1,11 +1,21 @@
 package kr.musicletter.infra.card;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -21,22 +31,94 @@ class CardCacheTest {
     }
 
     @Test
-    void 그린_카드는_find_로_다시_쓰고_한_번만_그린다() {
+    void 그린_카드는_파일로_다시_쓰고_한_번만_그린다() {
         CardCache cache = new CardCache(dir, 1_000_000);
         AtomicInteger renders = new AtomicInteger();
 
-        assertThat(cache.find("letter-og", "01J0000000000000000000000A", "v1")).isNull();
-        byte[] first = cache.getOrRender("letter-og", "01J0000000000000000000000A", "v1", () -> {
+        Path first = cache.getOrRender("letter-og", "01J0000000000000000000000A", "v1", () -> {
             renders.incrementAndGet();
             return tiny();
         });
-        byte[] again = cache.getOrRender("letter-og", "01J0000000000000000000000A", "v1", () -> {
+        Path again = cache.getOrRender("letter-og", "01J0000000000000000000000A", "v1", () -> {
             renders.incrementAndGet();
             return tiny();
         });
 
         assertThat(renders).hasValue(1);
-        assertThat(cache.find("letter-og", "01J0000000000000000000000A", "v1")).isEqualTo(first).isEqualTo(again);
+        assertThat(first).isEqualTo(again).isNotEmptyFile();
+    }
+
+    @Test
+    void 같은_카드를_동시에_부르면_한_번만_그리고_모두_같은_파일을_받는다() throws Exception {
+        CardCache cache = new CardCache(dir, 1_000_000);
+        AtomicInteger renders = new AtomicInteger();
+        CountDownLatch drawing = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(20);
+        try {
+            List<Future<Path>> results = new ArrayList<>();
+            results.add(pool.submit(() -> cache.getOrRender("letter-story", "01J0000000000000000000000A", "v1", () -> {
+                renders.incrementAndGet();
+                drawing.countDown();
+                await(release);
+                return tiny();
+            })));
+            drawing.await(5, TimeUnit.SECONDS);
+            for (int i = 0; i < 19; i++) {
+                results.add(pool.submit(() -> cache.getOrRender("letter-story", "01J0000000000000000000000A", "v1",
+                        () -> {
+                            renders.incrementAndGet();
+                            return tiny();
+                        })));
+            }
+            release.countDown();
+
+            Set<Path> files = new HashSet<>();
+            for (Future<Path> f : results) {
+                files.add(f.get(5, TimeUnit.SECONDS));
+            }
+            assertThat(renders).hasValue(1);
+            assertThat(files).singleElement().satisfies(p -> assertThat(p).isNotEmptyFile());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void 렌더_슬롯이_모두_차_있으면_기다리다_Busy_로_끝난다() throws Exception {
+        CardCache cache = new CardCache(dir, 1_000_000, Duration.ofMillis(200), Duration.ofMillis(200));
+        CountDownLatch busy = new CountDownLatch(CardCache.RENDER_SLOTS);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(CardCache.RENDER_SLOTS);
+        try {
+            for (int i = 0; i < CardCache.RENDER_SLOTS; i++) {
+                String id = "01J000000000000000000000S" + i;
+                pool.submit(() -> cache.getOrRender("letter-og", id, "v1", () -> {
+                    busy.countDown();
+                    await(release);
+                    return tiny();
+                }));
+            }
+            assertThat(busy.await(5, TimeUnit.SECONDS)).isTrue();
+
+            assertThatThrownBy(() -> cache.getOrRender("letter-og", "01J0000000000000000000000A", "v1",
+                    CardCacheTest::tiny)).isInstanceOf(CardCache.BusyException.class);
+            // 실패한 카드는 다음 요청에서 다시 그린다(기다리던 자리가 남지 않는다).
+            release.countDown();
+            assertThat(cache.getOrRender("letter-og", "01J0000000000000000000000A", "v1", CardCacheTest::tiny))
+                    .isNotEmptyFile();
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            latch.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Test

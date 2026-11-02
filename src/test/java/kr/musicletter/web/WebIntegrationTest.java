@@ -30,6 +30,8 @@ import kr.musicletter.app.letter.SendLetterService.SendOutcome;
 import kr.musicletter.domain.Member;
 import kr.musicletter.domain.MusicBox;
 import kr.musicletter.domain.Provider;
+import kr.musicletter.domain.SenderBlock;
+import kr.musicletter.infra.persistence.SenderBlockRepository;
 import kr.musicletter.infra.redis.MemberSessions;
 import kr.musicletter.support.IntegrationTest;
 import kr.musicletter.web.auth.LoginCompletion;
@@ -59,6 +61,9 @@ class WebIntegrationTest extends IntegrationTest {
 
     @Autowired
     kr.musicletter.infra.persistence.MemberRepository members;
+
+    @Autowired
+    SenderBlockRepository senderBlocks;
 
     @Autowired
     @SuppressWarnings("rawtypes")
@@ -790,5 +795,45 @@ class WebIntegrationTest extends IntegrationTest {
         mvc.perform(get("/api/yt/search").param("q", "밤 산책").param("t", token).cookie(sid))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value(kr.musicletter.web.support.YoutubeAccess.EXPIRED_MESSAGE));
+    }
+
+    /** 회귀: 저장하지 않은 편지를 다시 조회하다 500 이 나서 차단 사실이 드러났다. */
+    @Test
+    void 차단된_발신자도_보내기_화면에서는_성공한_것처럼_보인다() throws Exception {
+        Member owner = fixtures.member("owner");
+        MusicBox box = fixtures.box(owner, "막힌 사람도 여는 박스");
+        Cookie sid = mvc.perform(get("/api/boxes/" + box.getSlug())).andExpect(status().isOk()).andReturn()
+                .getResponse().getCookie("ml_sid");
+        String tokenHash = fixtures.tokenHash(sid.getValue().substring(0, sid.getValue().indexOf('.')));
+        senderBlocks.save(new SenderBlock(owner.getId(), tokenHash, clock.instant()));
+
+        mvc.perform(post("/api/boxes/" + box.getSlug() + "/letters").with(browserCsrf()).cookie(sid)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"submitKey\":\"" + UUID.randomUUID() + "\",\"source\":\"TEXT\",\"songTitle\":\"밤편지\","
+                                + "\"songArtist\":\"아이유\",\"message\":\"자기 전에 들어 봐\",\"showNickname\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.seq").value(1))
+                .andExpect(jsonPath("$.letterPublicId").isNotEmpty())
+                .andExpect(jsonPath("$.tile.message").value("자기 전에 들어 봐"));
+        assertThat(count("SELECT COUNT(*) FROM letter")).isZero();
+        assertThat(count("SELECT COUNT(*) FROM event_log WHERE type = 'BLOCKED_DROP'")).isEqualTo(1);
+    }
+
+    @Test
+    void 한_IP가_보내기_화면을_몰아_열면_지표는_30번까지만_남기고_300번을_넘으면_막는다() throws Exception {
+        MusicBox box = fixtures.box(fixtures.member("owner"), "몰리는 박스");
+
+        // 쿠키 없이 열면 부를 때마다 새 발신자다(Redis 키·event_log 행이 하나씩 늘던 경로).
+        for (int i = 0; i < 300; i++) {
+            mvc.perform(get("/api/boxes/" + box.getSlug())).andExpect(status().isOk());
+        }
+        mvc.perform(get("/api/boxes/" + box.getSlug()))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+
+        assertThat(count("SELECT COUNT(*) FROM event_log WHERE type = 'SEND_PAGE_VIEW'")).isEqualTo(30);
+        assertThat(count("SELECT COUNT(*) FROM event_log WHERE type = 'BOX_VIEW'")).isEqualTo(30);
+        clock.advance(Duration.ofMinutes(1));
+        mvc.perform(get("/api/boxes/" + box.getSlug())).andExpect(status().isOk());
     }
 }

@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import kr.musicletter.app.box.PublicBoxService;
 import kr.musicletter.app.common.Exceptions.NotFoundException;
+import kr.musicletter.app.common.Exceptions.RateLimitedException;
 import kr.musicletter.app.common.Times;
 import kr.musicletter.app.letter.SendLetterService;
 import kr.musicletter.app.letter.SendLetterService.SendCommand;
@@ -23,7 +24,7 @@ import kr.musicletter.domain.LetterSource;
 import kr.musicletter.domain.MusicBox;
 import kr.musicletter.domain.ReportReason;
 import kr.musicletter.infra.crypto.Hashing;
-import kr.musicletter.infra.persistence.LetterRepository;
+import kr.musicletter.infra.redis.RateLimiter;
 import kr.musicletter.web.auth.MemberPrincipal;
 import kr.musicletter.web.support.ClientIp;
 import kr.musicletter.web.support.SenderIdentityService;
@@ -49,6 +50,9 @@ public class PublicApiController {
     /** 메일이 꺼져 있을 때(ML_MAIL_MODE=disabled): 결과 메일을 약속하지 않는다. */
     static final String REPORT_DONE_NO_MAIL = "24시간 안에 확인할게요.";
     static final String REPORT_HELD = "24시간 안에 확인할게요. 확인이 끝날 때까지 이 편지는 공개 목록에서 내려 두었어요.";
+    /** 한 IP(IPv6 는 /64)가 1분에 보내기 화면을 열 수 있는 횟수와, 그중 방문 지표로 남기는 횟수. */
+    static final int BOX_VIEWS_PER_IP_MINUTE = 300;
+    static final int RECORDED_VIEWS_PER_IP_MINUTE = 30;
 
     private final PublicBoxService publicBoxes;
     private final SendLetterService sendService;
@@ -62,15 +66,15 @@ public class PublicApiController {
     private final Clock clock;
     private final MusicLetterProperties props;
     private final LetterViews views;
-    private final LetterRepository letters;
+    private final RateLimiter rateLimiter;
     private final YoutubeAccess youtubeAccess;
 
     public PublicApiController(PublicBoxService publicBoxes, SendLetterService sendService,
                                SenderNotifyService senderNotify, ReportService reports, YoutubeCatalog catalog,
                                SenderIdentityService senders, EventRecorder events, Hashing hashing, IdGenerator ids,
-                               Clock clock, MusicLetterProperties props, LetterViews views, LetterRepository letters,
+                               Clock clock, MusicLetterProperties props, LetterViews views, RateLimiter rateLimiter,
                                YoutubeAccess youtubeAccess) {
-        this.letters = letters;
+        this.rateLimiter = rateLimiter;
         this.youtubeAccess = youtubeAccess;
         this.publicBoxes = publicBoxes;
         this.sendService = sendService;
@@ -90,12 +94,19 @@ public class PublicApiController {
     @GetMapping("/api/boxes/{slug}")
     public Dtos.SendPage box(@PathVariable String slug, @AuthenticationPrincipal MemberPrincipal me,
                              HttpServletRequest request, HttpServletResponse response) {
+        // 쿠키 없이 되풀이하면 부를 때마다 새 발신자로 보여 Redis 키와 event_log 행이 하나씩 는다.
+        // 통신사 NAT 뒤의 여러 사람이 한 IP 를 나눠 쓰므로 화면은 넉넉한 한도까지 주고, 지표는 더 낮은 한도까지만 남긴다.
+        long viewsThisMinute = rateLimiter.countPerMinute("box-view", hashing.ip(ClientIp.resolve(request)), clock.instant());
+        if (viewsThisMinute > BOX_VIEWS_PER_IP_MINUTE) {
+            throw new RateLimitedException(RateLimiter.Rule.IP_BOX_VIEW_PER_MINUTE.name(),
+                    RateLimiter.Rule.IP_BOX_VIEW_PER_MINUTE.message(BOX_VIEWS_PER_IP_MINUTE));
+        }
         MusicBox box = publicBoxes.activeBox(slug);
         SenderIdentityService.Sender sender = senders.resolveOrIssue(request, response);
         boolean sealed = box.isSealed(clock.instant());
         // 주인이 자기 박스를 볼 때는 방문으로 세지 않는다. 박스(→ 주인)와 주인의 발신자 값이 한 행에 남으면
         // 주인이 다른 박스에 익명으로 보낸 편지와 이어질 수 있고, 방문자 지표도 부풀린다.
-        if (me == null || !box.isOwnedBy(me.memberId())) {
+        if ((me == null || !box.isOwnedBy(me.memberId())) && viewsThisMinute <= RECORDED_VIEWS_PER_IP_MINUTE) {
             events.recordOncePerDay(EventType.BOX_VIEW, box.getId(), sender.tokenHash(), Map.of("sealed", sealed));
             events.record(EventType.SEND_PAGE_VIEW, box.getId(), null, sender.tokenHash());
         }
@@ -113,15 +124,13 @@ public class PublicApiController {
                 body.songTitle(), body.songArtist(), body.videoId(), body.videoUrl(), body.message(),
                 Dtos.flag(body.showNickname()), body.nickname(), sender.tokenHash(), hashing.ip(ip),
                 request.getHeader("User-Agent"), ip, body.turnstileToken()));
-        // 완료 화면이 "받은 사람에게는 이렇게 보여요"를 그리도록 방금 저장한 편지를 공개 화면용 타일로 준다.
-        Letter saved = letters.findByPublicId(outcome.letterPublicId()).orElseThrow();
-        MusicBox box = publicBoxes.activeBox(slug);
-        boolean sealed = box.isSealed(clock.instant());
+        // 완료 화면이 "받은 사람에게는 이렇게 보여요"를 그리도록 방금 보낸 편지를 공개 화면용 타일로 준다.
+        // 다시 조회하지 않는다: 차단된 발신자의 편지는 저장되지 않았고, 저장 뒤 주인이 박스를 닫아도 보내기는 성공이다.
         // 메일이 꺼져 있으면(ML_MAIL_MODE=disabled) 발신자 알림 신청 토큰을 주지 않는다(완료 화면이 신청 칸을 숨긴다).
         String notifyToken = props.mail().disabled() ? null : senderNotify.issueToken(outcome.letterPublicId());
         return new Dtos.Sent(slug, outcome.letterPublicId(), outcome.seq(), outcome.sealed(),
                 outcome.sealUntil() == null ? null : Times.full(outcome.sealUntil()), outcome.boxTitle(),
-                notifyToken, !sealed && box.getPublishedCount() > 0, views.tile(saved, false, slug));
+                notifyToken, !outcome.sealed() && outcome.hasPublished(), views.tile(outcome.letter(), false, slug));
     }
 
     @PostMapping("/api/boxes/{slug}/letters/{publicId}/notify")

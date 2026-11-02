@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import kr.musicletter.config.MusicLetterProperties.RateLimit;
@@ -43,6 +44,28 @@ class RateLimiterEmergencyStopTest {
         public void set(String key, String value, Duration ttl) {
             values.put(key, 1L);
         }
+
+        @Override
+        public synchronized long reserve(String holdKey, String holder, Duration holdTtl, List<Bounded> counters) {
+            if (values.containsKey(holdKey)) {
+                return 1;
+            }
+            for (int i = 0; i < counters.size(); i++) {
+                Bounded c = counters.get(i);
+                if (c.limit() >= 0 && get(c.key()) >= c.limit()) {
+                    return i + 2;
+                }
+            }
+            values.put(holdKey, 1L);
+            counters.forEach(c -> values.merge(c.key(), 1L, Long::sum));
+            return 0;
+        }
+
+        @Override
+        public synchronized void release(String holdKey, String holder, List<String> counterKeys) {
+            values.remove(holdKey);
+            counterKeys.forEach(k -> values.computeIfPresent(k, (key, v) -> v - 1));
+        }
     }
 
     private static RateLimiter limiter(int globalPerMinute) {
@@ -54,6 +77,8 @@ class RateLimiterEmergencyStopTest {
         Instant now = Instant.parse("2026-10-06T03:00:00Z");
 
         assertThat(limiter(0).checkSend("token-a", "ip-a", 1L, now)).contains(RateLimiter.Rule.GLOBAL_PER_MINUTE);
+        assertThat(limiter(0).reserveSend("token-a", "ip-a", 1L, now, "submit-a", true))
+                .contains(RateLimiter.Rule.GLOBAL_PER_MINUTE);
         assertThat(limiter(120).checkSend("token-a", "ip-a", 1L, now)).isEmpty();
     }
 }

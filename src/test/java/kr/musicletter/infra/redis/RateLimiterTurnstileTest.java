@@ -22,9 +22,17 @@ class RateLimiterTurnstileTest {
 
     private void sent(String token, String ip, int times) {
         for (int i = 0; i < times; i++) {
-            limiter.recordSend(token + i, ip, 1L, NOW);
+            assertThat(limiter.reserveSend(token + i, ip, 1L, NOW, "submit", true)).isEmpty();
         }
         counters.values.keySet().removeIf(k -> k.endsWith(":cd"));
+    }
+
+    /** 같은 발신자가 쿨다운을 지나 times 통 보냈다. */
+    private void sentBySameSender(String token, String ip, int times) {
+        for (int i = 0; i < times; i++) {
+            assertThat(limiter.reserveSend(token, ip, 1L, NOW, "submit-" + i, true)).isEmpty();
+            counters.values.keySet().removeIf(k -> k.endsWith(":cd"));
+        }
     }
 
     @Test
@@ -46,10 +54,9 @@ class RateLimiterTurnstileTest {
 
     @Test
     void 박스_하루_한도의_80퍼센트부터_모든_사람에게_한도_근접이다() {
-        // 서로 다른 IP 에서 240통(300 의 80%)
-        for (int i = 0; i < 240; i++) {
-            limiter.recordSend("t" + i, "ip" + i, 1L, NOW);
-        }
+        // 서로 다른 IP 에서 240통(300 의 80%). 전체 분당 한도(120)보다 많아 카운터를 직접 채운다.
+        counters.values.put("ml:rl:box:1:" + RateLimiter.day(NOW), 240L);
+        counters.values.put(RateLimiter.globalKey(NOW), 240L);
 
         assertThat(limiter.inspectSend("new", "fresh-ip", 1L, NOW, true).nearLimit()).isTrue();
         assertThat(limiter.inspectSend("new", "fresh-ip", 2L, NOW, true).nearLimit()).isTrue(); // 전체 분당 240 ≥ 96
@@ -58,10 +65,7 @@ class RateLimiterTurnstileTest {
     @Test
     void 봇_확인이_켜져_있으면_풀_수_없는_제한을_IP_제한보다_먼저_알려_준다() {
         sent("other", "ip", 20); // IP→박스 하루 20 에 닿음
-        for (int i = 0; i < 5; i++) {
-            limiter.recordSend("tok", "elsewhere", 1L, NOW); // 이 발신자도 박스당 5통에 닿음
-        }
-        counters.values.keySet().removeIf(k -> k.endsWith(":cd"));
+        sentBySameSender("tok", "elsewhere", 5); // 이 발신자도 박스당 5통에 닿음
 
         assertThat(limiter.inspectSend("tok", "ip", 1L, NOW, false).rule()).contains(Rule.SENDER_BOX_DAILY);
         assertThat(limiter.inspectSend("tok", "ip", 1L, NOW, true).rule()).contains(Rule.SENDER_BOX_DAILY);
@@ -78,10 +82,7 @@ class RateLimiterTurnstileTest {
         for (int i = 0; i < 11; i++) {
             limiter.inspectSend("tok", "ip", 1L, NOW, false);
         }
-        for (int i = 0; i < 5; i++) {
-            limiter.recordSend("tok", "elsewhere", 1L, NOW);
-        }
-        counters.values.keySet().removeIf(k -> k.endsWith(":cd"));
+        sentBySameSender("tok", "elsewhere", 5);
 
         // IP 분당이 발신자 하루보다 앞선다(기존 동작).
         assertThat(limiter.checkSend("tok", "ip", 1L, NOW)).contains(Rule.IP_PER_MINUTE);

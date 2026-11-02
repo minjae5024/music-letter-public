@@ -270,6 +270,7 @@ class SendLetterIntegrationTest extends IntegrationTest {
 
         moderation.banSender(letterId, "여러 박스에 도배", null);
         moderation.banSender(letterId, "두 번 눌러도 하나", null);
+        redis.delete("ml:rl:tok:" + fixtures.tokenHash("troll") + ":cd");
         SendOutcome ghost = fixtures.send(second, "troll", "dQw4w9WgXcQ", "또 왔지롱");
 
         assertThat(ghost.seq()).isEqualTo(1);
@@ -304,6 +305,41 @@ class SendLetterIntegrationTest extends IntegrationTest {
         // 다른 발신자는 영향을 받지 않는다.
         assertThat(fixtures.send(box, "sender-b", "dQw4w9WgXcQ", "다른 사람").seq()).isEqualTo(6);
         assertThat(count("SELECT COUNT(*) FROM event_log WHERE type = 'RATE_LIMITED'")).isEqualTo(2);
+    }
+
+    /** 회귀: 검사는 읽기만 하고 저장한 뒤에 세서, 같은 발신자가 동시에 보내면 쿨다운·하루 한도를 모두 지나갔다. */
+    @Test
+    void 같은_발신자가_동시에_몰아_보내도_한_통만_저장한다() throws Exception {
+        MusicBox box = fixtures.box(fixtures.member("owner-1"), "박스");
+        int n = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(n);
+        List<Object> results = new ArrayList<>();
+        try {
+            List<Callable<Object>> tasks = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                int idx = i;
+                tasks.add(() -> {
+                    try {
+                        return fixtures.send(box, "burst", "10.0.2.1", "dQw4w9WgXcQ", "몰아 보내기 " + idx,
+                                UUID.randomUUID().toString());
+                    } catch (RateLimitedException e) {
+                        return e.rule();
+                    }
+                });
+            }
+            for (Future<Object> f : pool.invokeAll(tasks)) {
+                results.add(f.get());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(results).filteredOn(SendOutcome.class::isInstance).hasSize(1);
+        assertThat(results).filteredOn(String.class::isInstance).hasSize(n - 1).containsOnly("SENDER_COOLDOWN");
+        assertThat(count("SELECT COUNT(*) FROM letter WHERE box_id = ?", box.getId())).isEqualTo(1);
+        String day = kr.musicletter.app.common.Times.kstDate(clock.instant())
+                .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+        assertThat(redis.opsForValue().get("ml:rl:box:" + box.getId() + ":" + day)).isEqualTo("1");
     }
 
     @Test
@@ -399,10 +435,16 @@ class SendLetterIntegrationTest extends IntegrationTest {
         blocks.save(new SenderBlock(owner.getId(), fixtures.tokenHash("troll"), clock.instant()));
 
         SendOutcome ghost = fixtures.send(box, "troll", "dQw4w9WgXcQ", "또 왔지롱");
+        // 차단된 발신자도 다른 발신자와 같은 쿨다운·한도를 쓴다(응답만으로 차단을 알 수 없게, 무한히 되풀이하지 못하게).
+        assertThatThrownBy(() -> fixtures.send(other, "troll", "dQw4w9WgXcQ", "바로 또"))
+                .isInstanceOf(RateLimitedException.class)
+                .hasMessageContaining("조금 뒤에");
+        redis.delete("ml:rl:tok:" + fixtures.tokenHash("troll") + ":cd");
         SendOutcome ghost2 = fixtures.send(other, "troll", "dQw4w9WgXcQ", "여기도");
 
         assertThat(ghost.seq()).isEqualTo(1);
         assertThat(ghost2.seq()).isEqualTo(1);
+        assertThat(ghost.letter().getMessage()).isEqualTo("또 왔지롱");
         assertThat(count("SELECT COUNT(*) FROM letter")).isZero();
         assertThat(count("SELECT COUNT(*) FROM event_log WHERE type = 'BLOCKED_DROP'")).isEqualTo(2);
         // 다른 사람 편지는 그대로 받는다.

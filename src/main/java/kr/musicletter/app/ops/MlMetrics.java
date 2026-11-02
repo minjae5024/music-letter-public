@@ -65,6 +65,11 @@ public class MlMetrics {
                 .record(nanos, java.util.concurrent.TimeUnit.NANOSECONDS);
     }
 
+    /** 렌더 슬롯이 모자라 카드를 그리지 못하고 503 으로 돌려보냈다. */
+    public void cardBusy(String kind) {
+        registry.counter("ml.card.busy", "kind", kind).increment();
+    }
+
     /** 외부 호출 시간과 결과(성공/실패)를 남긴다. */
     public <T> T external(String target, Supplier<T> call) {
         long start = System.nanoTime();

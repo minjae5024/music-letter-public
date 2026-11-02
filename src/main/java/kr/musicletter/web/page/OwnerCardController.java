@@ -1,7 +1,10 @@
 package kr.musicletter.web.page;
 
+import java.nio.file.Path;
 import kr.musicletter.app.card.CardService;
 import kr.musicletter.web.auth.MemberPrincipal;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -23,37 +26,37 @@ public class OwnerCardController {
     }
 
     @GetMapping("/me/boxes/{id}/card.png")
-    public ResponseEntity<byte[]> boxCard(@AuthenticationPrincipal MemberPrincipal me, @PathVariable Long id,
-                                          @RequestParam(defaultValue = "false") boolean download) {
+    public ResponseEntity<Resource> boxCard(@AuthenticationPrincipal MemberPrincipal me, @PathVariable Long id,
+                                            @RequestParam(defaultValue = "false") boolean download) {
         return png(cards.ownerBoxCard(me.memberId(), id), download, "music-letter-box-" + id + ".png");
     }
 
     @GetMapping("/me/boxes/{id}/story.png")
-    public ResponseEntity<byte[]> boxStory(@AuthenticationPrincipal MemberPrincipal me, @PathVariable Long id,
-                                           @RequestParam(defaultValue = "false") boolean download) {
+    public ResponseEntity<Resource> boxStory(@AuthenticationPrincipal MemberPrincipal me, @PathVariable Long id,
+                                             @RequestParam(defaultValue = "false") boolean download) {
         return png(cards.ownerBoxStory(me.memberId(), id), download, "music-letter-box-story-" + id + ".png");
     }
 
     @GetMapping("/me/letters/{id}/card.png")
-    public ResponseEntity<byte[]> card(@AuthenticationPrincipal MemberPrincipal me, @PathVariable Long id,
-                                       @RequestParam(defaultValue = "false") boolean download) {
+    public ResponseEntity<Resource> card(@AuthenticationPrincipal MemberPrincipal me, @PathVariable Long id,
+                                         @RequestParam(defaultValue = "false") boolean download) {
         return png(cards.ownerLetterCard(me.memberId(), id, CardService.LetterFormat.OG), download,
                 "music-letter-" + id + ".png");
     }
 
     @GetMapping("/me/letters/{id}/story.png")
-    public ResponseEntity<byte[]> story(@AuthenticationPrincipal MemberPrincipal me, @PathVariable Long id,
-                                        @RequestParam(defaultValue = "false") boolean download) {
+    public ResponseEntity<Resource> story(@AuthenticationPrincipal MemberPrincipal me, @PathVariable Long id,
+                                          @RequestParam(defaultValue = "false") boolean download) {
         return png(cards.ownerLetterCard(me.memberId(), id, CardService.LetterFormat.STORY), download,
                 "music-letter-story-" + id + ".png");
     }
 
-    private static ResponseEntity<byte[]> png(byte[] bytes, boolean download, String filename) {
+    private static ResponseEntity<Resource> png(Path file, boolean download, String filename) {
         ResponseEntity.BodyBuilder b = ResponseEntity.ok().contentType(MediaType.IMAGE_PNG)
                 .cacheControl(CacheControl.noStore());
         if (download && filename != null) {
             b = b.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"");
         }
-        return b.body(bytes);
+        return b.body(new FileSystemResource(file));
     }
 }
