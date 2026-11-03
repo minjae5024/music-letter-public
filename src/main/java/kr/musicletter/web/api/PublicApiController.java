@@ -50,8 +50,12 @@ public class PublicApiController {
     /** 메일이 꺼져 있을 때(ML_MAIL_MODE=disabled): 결과 메일을 약속하지 않는다. */
     static final String REPORT_DONE_NO_MAIL = "24시간 안에 확인할게요.";
     static final String REPORT_HELD = "24시간 안에 확인할게요. 확인이 끝날 때까지 이 편지는 공개 목록에서 내려 두었어요.";
-    /** 한 IP(IPv6 는 /64)가 1분에 보내기 화면을 열 수 있는 횟수와, 그중 방문 지표로 남기는 횟수. */
-    static final int BOX_VIEWS_PER_IP_MINUTE = 300;
+    /**
+     * 한 IP(IPv6 는 /64)가 1분에 보내기 화면을 열 수 있는 횟수와, 그중 방문 지표로 남기는 횟수.
+     * 쓰기(Redis 키·event_log)는 지표 한도가 막으므로, 화면 한도는 통신사 NAT·학교망 뒤의 실제 사용자를 막지 않을 만큼
+     * 높게 두고 순수한 반복 요청(초당 20번 넘게)만 끊는다.
+     */
+    static final int BOX_VIEWS_PER_IP_MINUTE = 1200;
     static final int RECORDED_VIEWS_PER_IP_MINUTE = 30;
 
     private final PublicBoxService publicBoxes;

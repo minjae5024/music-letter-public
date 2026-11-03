@@ -820,19 +820,24 @@ class WebIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    void 한_IP가_보내기_화면을_몰아_열면_지표는_30번까지만_남기고_300번을_넘으면_막는다() throws Exception {
+    void 한_IP가_보내기_화면을_몰아_열면_지표는_30번까지만_남기고_1200번을_넘으면_막는다() throws Exception {
         MusicBox box = fixtures.box(fixtures.member("owner"), "몰리는 박스");
 
         // 쿠키 없이 열면 부를 때마다 새 발신자다(Redis 키·event_log 행이 하나씩 늘던 경로).
-        for (int i = 0; i < 300; i++) {
+        for (int i = 0; i < 40; i++) {
             mvc.perform(get("/api/boxes/" + box.getSlug())).andExpect(status().isOk());
         }
+        assertThat(count("SELECT COUNT(*) FROM event_log WHERE type = 'SEND_PAGE_VIEW'")).isEqualTo(30);
+        assertThat(count("SELECT COUNT(*) FROM event_log WHERE type = 'BOX_VIEW'")).isEqualTo(30);
+
+        // 화면 한도(NAT 뒤 사용자를 막지 않게 높다)에 닿은 IP 만 막는다. 1,200번을 실제로 부르지 않고 카운터를 채운다.
+        Set<String> viewKeys = redis.keys("ml:rl:box-view:*");
+        assertThat(viewKeys).hasSize(1);
+        redis.opsForValue().set(viewKeys.iterator().next(), "1200");
         mvc.perform(get("/api/boxes/" + box.getSlug()))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
 
-        assertThat(count("SELECT COUNT(*) FROM event_log WHERE type = 'SEND_PAGE_VIEW'")).isEqualTo(30);
-        assertThat(count("SELECT COUNT(*) FROM event_log WHERE type = 'BOX_VIEW'")).isEqualTo(30);
         clock.advance(Duration.ofMinutes(1));
         mvc.perform(get("/api/boxes/" + box.getSlug())).andExpect(status().isOk());
     }

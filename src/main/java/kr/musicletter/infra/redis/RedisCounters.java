@@ -24,12 +24,13 @@ public class RedisCounters {
      * 한도가 음수면 그 카운터는 보지 않고 세기만 한다.
      */
     private static final DefaultRedisScript<Long> RESERVE = new DefaultRedisScript<>(
-            "if not redis.call('SET', KEYS[1], ARGV[1], 'NX', 'EX', ARGV[2]) then return 1 end "
+            "local held = redis.call('GET', KEYS[1]) "
+                    + "if held then if held == ARGV[1] then return -1 end return 1 end "
                     + "for i = 2, #KEYS do "
                     + "  local limit = tonumber(ARGV[2 * i - 1]) "
-                    + "  if limit >= 0 and tonumber(redis.call('GET', KEYS[i]) or '0') >= limit then "
-                    + "    redis.call('DEL', KEYS[1]) return i end "
+                    + "  if limit >= 0 and tonumber(redis.call('GET', KEYS[i]) or '0') >= limit then return i end "
                     + "end "
+                    + "redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2]) "
                     + "for i = 2, #KEYS do "
                     + "  if redis.call('INCR', KEYS[i]) == 1 then redis.call('EXPIRE', KEYS[i], ARGV[2 * i]) end "
                     + "end "
@@ -65,8 +66,9 @@ public class RedisCounters {
     }
 
     /**
-     * 자리 잡기와 한도 확인·증가를 한 번에 한다. 0 이면 잡았고, 1 이면 자리가 이미 잡혀 있고,
-     * 2 이상이면 counters 의 (반환값 - 2)번째 카운터가 한도에 닿았다. 잡지 못하면 아무것도 바꾸지 않는다.
+     * 자리 잡기와 한도 확인·증가를 한 번에 한다. 0 이면 잡았고, -1 이면 같은 holder 가 이미 자리를 잡고 있고,
+     * 1 이면 다른 holder 가 잡고 있고, 2 이상이면 counters 의 (반환값 - 2)번째 카운터가 한도에 닿았다.
+     * 잡지 못하면 아무것도 바꾸지 않는다.
      */
     public long reserve(String holdKey, String holder, Duration holdTtl, List<Bounded> counters) {
         List<String> keys = new ArrayList<>();

@@ -22,7 +22,7 @@ class RateLimiterTurnstileTest {
 
     private void sent(String token, String ip, int times) {
         for (int i = 0; i < times; i++) {
-            assertThat(limiter.reserveSend(token + i, ip, 1L, NOW, "submit", true)).isEmpty();
+            assertThat(limiter.reserveSend(token + i, ip, 1L, NOW, "submit", true).rule()).isEmpty();
         }
         counters.values.keySet().removeIf(k -> k.endsWith(":cd"));
     }
@@ -30,7 +30,7 @@ class RateLimiterTurnstileTest {
     /** 같은 발신자가 쿨다운을 지나 times 통 보냈다. */
     private void sentBySameSender(String token, String ip, int times) {
         for (int i = 0; i < times; i++) {
-            assertThat(limiter.reserveSend(token, ip, 1L, NOW, "submit-" + i, true)).isEmpty();
+            assertThat(limiter.reserveSend(token, ip, 1L, NOW, "submit-" + i, true).rule()).isEmpty();
             counters.values.keySet().removeIf(k -> k.endsWith(":cd"));
         }
     }

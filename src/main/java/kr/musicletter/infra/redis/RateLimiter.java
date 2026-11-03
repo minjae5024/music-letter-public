@@ -72,6 +72,16 @@ public class RateLimiter {
         static final SendCheck PASS = new SendCheck(Optional.empty(), false);
     }
 
+    /**
+     * 저장 직전 자리 잡기(reserveSend) 결과. rule 이 있으면 그 제한에 걸렸다.
+     * resend 면 같은 제출 키(holder)의 앞선 요청이 이미 자리를 잡았다(응답을 못 받고 다시 보낸 같은 보내기).
+     */
+    public record Reservation(Optional<Rule> rule, boolean resend) {
+
+        static final Reservation RESERVED = new Reservation(Optional.empty(), false);
+        static final Reservation RESEND = new Reservation(Optional.empty(), true);
+    }
+
     private final RedisCounters counters;
     private final RateLimit limits;
     private final Runnable onRedisFailure;
@@ -165,8 +175,8 @@ public class RateLimiter {
      * 한도에 닿으면 아무것도 세지 않고 그 규칙을 돌려준다. 저장에 실패하면 releaseSend 로 되돌린다.
      * enforceIpBox 가 false 면(봇 확인으로 IP 제한을 풀어 줌) IP→박스 하루 카운터는 세기만 한다.
      */
-    public Optional<Rule> reserveSend(String tokenHash, String ipHash, long boxId, Instant now, String holder,
-                                      boolean enforceIpBox) {
+    public Reservation reserveSend(String tokenHash, String ipHash, long boxId, Instant now, String holder,
+                                   boolean enforceIpBox) {
         try {
             long r = counters.reserve(cooldownKey(tokenHash), holder, Duration.ofSeconds(limits.senderCooldownSec()),
                     List.of(new RedisCounters.Bounded(senderBoxKey(tokenHash, boxId, now), limits.senderBoxDaily(), DAY_TTL),
@@ -174,14 +184,27 @@ public class RateLimiter {
                                     enforceIpBox ? limits.ipBoxDaily() : -1, DAY_TTL),
                             new RedisCounters.Bounded(boxKey(boxId, now), limits.boxDaily(), DAY_TTL),
                             new RedisCounters.Bounded(globalKey(now), limits.globalSendPerMin(), MINUTE_TTL)));
-            return r == 0 ? Optional.empty() : Optional.of(RESERVE_RULES.get((int) r - 1));
+            if (r < 0) {
+                return Reservation.RESEND;
+            }
+            return r == 0 ? Reservation.RESERVED : new Reservation(Optional.of(RESERVE_RULES.get((int) r - 1)), false);
         } catch (RuntimeException e) {
             failOpen(e);
-            return Optional.empty();
+            return Reservation.RESERVED;
         }
     }
 
-    /** reserveSend 로 센 것을 되돌린다(필터·영상 확인이 아니라 저장 단계에서 실패했을 때). */
+    /** 이 발신자의 쿨다운 자리를 holder(제출 키)가 잡고 있는가. 읽지 못하면 false. */
+    public boolean cooldownHeldBy(String tokenHash, String holder) {
+        try {
+            return holder != null && holder.equals(counters.getString(cooldownKey(tokenHash)));
+        } catch (RuntimeException e) {
+            failOpen(e);
+            return false;
+        }
+    }
+
+    /** reserveSend 로 센 것을 되돌린다(자리를 잡은 뒤 실패했을 때). */
     public void releaseSend(String tokenHash, String ipHash, long boxId, Instant now, String holder) {
         try {
             counters.release(cooldownKey(tokenHash), holder, List.of(senderBoxKey(tokenHash, boxId, now),

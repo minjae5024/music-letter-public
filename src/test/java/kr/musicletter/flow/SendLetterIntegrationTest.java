@@ -342,6 +342,52 @@ class SendLetterIntegrationTest extends IntegrationTest {
         assertThat(redis.opsForValue().get("ml:rl:box:" + box.getId() + ":" + day)).isEqualTo("1");
     }
 
+    /** 회귀: 앞선 요청이 저장 중일 때 같은 제출 키로 다시 오면 쿨다운 429 를 받았다(편지는 저장됐는데 실패로 보였다). */
+    @Test
+    void 저장_중에_같은_제출_키로_다시_보내도_같은_편지를_돌려준다() throws Exception {
+        MusicBox box = fixtures.box(fixtures.member("owner-1"), "박스");
+        String key = UUID.randomUUID().toString();
+        int n = 6;
+        ExecutorService pool = Executors.newFixedThreadPool(n);
+        try {
+            List<Callable<SendOutcome>> tasks = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                tasks.add(() -> fixtures.send(box, "retry", "10.0.4.1", "dQw4w9WgXcQ", "재시도", key));
+            }
+            List<String> ids = new ArrayList<>();
+            for (Future<SendOutcome> f : pool.invokeAll(tasks)) {
+                ids.add(f.get().letterPublicId());
+            }
+            assertThat(ids).hasSize(n).containsOnly(ids.get(0));
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(count("SELECT COUNT(*) FROM letter WHERE box_id = ?", box.getId())).isEqualTo(1);
+    }
+
+    @Test
+    void 차단된_발신자가_같은_제출_키로_다시_보내면_같은_결과를_받고_다음_보내기는_순번이_늘어난다() {
+        Member owner = fixtures.member("owner-1");
+        MusicBox box = fixtures.box(owner, "박스");
+        blocks.save(new SenderBlock(owner.getId(), fixtures.tokenHash("troll"), clock.instant()));
+        String key = UUID.randomUUID().toString();
+
+        SendOutcome first = fixtures.send(box, "troll", "10.0.5.1", "dQw4w9WgXcQ", "또 왔지롱", key);
+        // 쿨다운 안이든 밖이든 같은 보내기는 처음 결과 그대로다(저장된 편지를 돌려주는 다른 발신자와 같게).
+        SendOutcome again = fixtures.send(box, "troll", "10.0.5.1", "dQw4w9WgXcQ", "또 왔지롱", key);
+        redis.delete("ml:rl:tok:" + fixtures.tokenHash("troll") + ":cd");
+        SendOutcome later = fixtures.send(box, "troll", "10.0.5.1", "dQw4w9WgXcQ", "또 왔지롱", key);
+        assertThat(again.letterPublicId()).isEqualTo(first.letterPublicId());
+        assertThat(later.letterPublicId()).isEqualTo(first.letterPublicId());
+        assertThat(later.seq()).isEqualTo(first.seq());
+
+        // 다른 편지가 오지 않아도 새 보내기마다 순번이 하나씩 는다(같은 번호가 되풀이되지 않는다).
+        SendOutcome next = fixtures.send(box, "troll", "10.0.5.1", "dQw4w9WgXcQ", "또또", UUID.randomUUID().toString());
+        assertThat(next.seq()).isEqualTo(first.seq() + 1);
+        assertThat(count("SELECT COUNT(*) FROM letter")).isZero();
+        assertThat(count("SELECT COUNT(*) FROM event_log WHERE type = 'BLOCKED_DROP'")).isEqualTo(2);
+    }
+
     @Test
     void 같은_IP는_분당_10번까지_시도할_수_있다() {
         MusicBox box = fixtures.box(fixtures.member("owner-1"), "박스");

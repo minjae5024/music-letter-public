@@ -45,10 +45,13 @@ class RateLimiterEmergencyStopTest {
             values.put(key, 1L);
         }
 
+        /** 자리 키 → 잡은 holder. 자리 키는 values 에도 1 로 남겨 exists 가 본다. */
+        final Map<String, String> holders = new ConcurrentHashMap<>();
+
         @Override
         public synchronized long reserve(String holdKey, String holder, Duration holdTtl, List<Bounded> counters) {
             if (values.containsKey(holdKey)) {
-                return 1;
+                return holder.equals(holders.get(holdKey)) ? -1 : 1;
             }
             for (int i = 0; i < counters.size(); i++) {
                 Bounded c = counters.get(i);
@@ -57,13 +60,17 @@ class RateLimiterEmergencyStopTest {
                 }
             }
             values.put(holdKey, 1L);
+            holders.put(holdKey, holder);
             counters.forEach(c -> values.merge(c.key(), 1L, Long::sum));
             return 0;
         }
 
         @Override
         public synchronized void release(String holdKey, String holder, List<String> counterKeys) {
-            values.remove(holdKey);
+            if (holder.equals(holders.get(holdKey))) {
+                values.remove(holdKey);
+                holders.remove(holdKey);
+            }
             counterKeys.forEach(k -> values.computeIfPresent(k, (key, v) -> v - 1));
         }
     }
@@ -77,7 +84,7 @@ class RateLimiterEmergencyStopTest {
         Instant now = Instant.parse("2026-10-06T03:00:00Z");
 
         assertThat(limiter(0).checkSend("token-a", "ip-a", 1L, now)).contains(RateLimiter.Rule.GLOBAL_PER_MINUTE);
-        assertThat(limiter(0).reserveSend("token-a", "ip-a", 1L, now, "submit-a", true))
+        assertThat(limiter(0).reserveSend("token-a", "ip-a", 1L, now, "submit-a", true).rule())
                 .contains(RateLimiter.Rule.GLOBAL_PER_MINUTE);
         assertThat(limiter(120).checkSend("token-a", "ip-a", 1L, now)).isEmpty();
     }

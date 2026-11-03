@@ -128,12 +128,12 @@ class CardCacheTest {
                     fetching.countDown();
                     await(release);
                     return new byte[] {1};
-                }, bytes -> tiny())));
+                }, bytes -> tiny(), () -> true)));
             }
             assertThat(fetching.await(5, TimeUnit.SECONDS)).isTrue();
 
-            assertThat(cache.getOrRender("letter-og", "01J0000000000000000000000A", "v1", () -> null, x -> tiny()))
-                    .isNotEmptyFile();
+            assertThat(cache.getOrRender("letter-og", "01J0000000000000000000000A", "v1", () -> null, x -> tiny(),
+                    () -> true)).isNotEmptyFile();
             release.countDown();
             for (Future<Path> f : slow) {
                 assertThat(f.get(5, TimeUnit.SECONDS)).isNotEmptyFile();
@@ -141,6 +141,48 @@ class CardCacheTest {
         } finally {
             release.countDown();
             pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void 받기_슬롯이_모두_차_있으면_처음_그리는_카드는_Busy_로_끝난다() throws Exception {
+        CardCache cache = new CardCache(dir, 1_000_000, Duration.ofMillis(200), Duration.ofMillis(200));
+        CountDownLatch fetching = new CountDownLatch(CardCache.FETCH_SLOTS);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(CardCache.FETCH_SLOTS);
+        try {
+            for (int i = 0; i < CardCache.FETCH_SLOTS; i++) {
+                String id = "01J00000000000000000000F" + (char) ('A' + i);
+                pool.submit(() -> cache.getOrRender("letter-og", id, "v1", () -> {
+                    fetching.countDown();
+                    await(release);
+                    return new byte[] {1};
+                }, bytes -> tiny(), () -> true));
+            }
+            assertThat(fetching.await(5, TimeUnit.SECONDS)).isTrue();
+
+            assertThatThrownBy(() -> cache.getOrRender("letter-og", "01J0000000000000000000000A", "v1",
+                    () -> new byte[] {1}, bytes -> tiny(), () -> true)).isInstanceOf(CardCache.BusyException.class);
+        } finally {
+            // 풀린 요청들이 임시 폴더에 다 쓰고 끝날 때까지 기다린다(그래야 @TempDir 를 지울 수 있다).
+            release.countDown();
+            pool.shutdown();
+            pool.awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
+    /** 회귀: evict 는 커밋 뒤에 돌아, 그리던 요청이 그 뒤에 쓴 카드(지운 편지의 메시지가 그려진)가 30일 남았다. */
+    @Test
+    void 그리는_사이_지워졌으면_쓴_카드를_지우고_Gone_으로_끝난다() {
+        CardCache cache = new CardCache(dir, 1_000_000);
+
+        assertThatThrownBy(() -> cache.getOrRender("letter-og", "01J0000000000000000000000A", "v1", () -> null,
+                x -> tiny(), () -> false)).isInstanceOf(CardCache.GoneException.class);
+
+        try (Stream<Path> files = Files.walk(dir)) {
+            assertThat(files.filter(Files::isRegularFile).toList()).isEmpty();
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
         }
     }
 

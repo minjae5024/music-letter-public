@@ -7,6 +7,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import kr.musicletter.app.common.Exceptions;
@@ -31,9 +32,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 유튜브 정책: 30일 지난 영상 정보와 삭제·비공개로 지워진 영상 정보는 쓰지 않고, 그때는 유튜브 표시도 하지 않는다.
  * 썸네일은 API가 준 주소(maxres, 없으면 medium)만 쓰고 자르지 않는다. 박스 스토리에는 유튜브 데이터를 넣지 않는다.
  * DB 커넥션: 짧은 읽기 트랜잭션에서 그릴 값(record)만 만들고 끝낸다. 썸네일 받기(최대 연결 2초 + 응답 3초)와
- * 그리기는 트랜잭션 밖에서 한다(느린 i.ytimg.com 이 풀을 묶지 않게). 썸네일 받기는 렌더 슬롯 밖에서(느린 i.ytimg.com 이
- * 슬롯도 묶지 않게), 디코딩과 그리기는 CardCache 의 렌더 슬롯 안에서 해 디코딩한 썸네일이 힙에 한꺼번에 쌓이지 않는다.
- * 카드는 캐시 파일 경로로 돌려주고 응답이 디스크에서 흘려 보낸다.
+ * 그리기는 트랜잭션 밖에서 한다(느린 i.ytimg.com 이 풀을 묶지 않게). 썸네일 받기는 CardCache 의 받기 슬롯에서(느린
+ * i.ytimg.com 이 렌더 슬롯을 묶지 않게), 디코딩과 그리기는 렌더 슬롯에서 해 디코딩한 썸네일이 힙에 한꺼번에 쌓이지 않는다.
+ * 카드는 캐시 파일 경로로 돌려주고 응답이 디스크에서 흘려 보낸다. 새로 그린 뒤에는 그릴 값을 다시 읽어 그사이 지워진
+ * 편지·박스의 카드를 남기지 않는다(CardEvictor 는 커밋 뒤에 돌아 그리던 요청보다 먼저 지나갈 수 있다).
  */
 @Service
 public class CardService {
@@ -92,18 +94,18 @@ public class CardService {
     }
 
     public Path publicLetterCard(String publicId, LetterFormat format) {
-        LetterSpec spec = readTx.execute(s -> {
+        Supplier<LetterSpec> load = () -> readTx.execute(s -> {
             Letter letter = letters.findByPublicId(publicId).filter(l -> l.getStatus() == LetterStatus.PUBLISHED)
                     .orElseThrow(() -> new Exceptions.NotFoundException("카드를 찾을 수 없어요."));
             MusicBox box = boxes.findById(letter.getBoxId()).filter(MusicBox::isPublic)
                     .orElseThrow(() -> new Exceptions.NotFoundException("카드를 찾을 수 없어요."));
             return letterSpec(letter, box, format);
         });
-        return renderLetter(spec);
+        return renderLetter(load);
     }
 
     public Path ownerLetterCard(Long memberId, Long letterId, LetterFormat format) {
-        LetterSpec spec = readTx.execute(s -> {
+        Supplier<LetterSpec> load = () -> readTx.execute(s -> {
             Letter letter = letters.findById(letterId)
                     .filter(l -> l.getStatus() == LetterStatus.RECEIVED || l.getStatus() == LetterStatus.PUBLISHED
                             || l.getStatus() == LetterStatus.HIDDEN)
@@ -115,7 +117,7 @@ public class CardService {
             }
             return letterSpec(letter, box, format);
         });
-        return renderLetter(spec);
+        return renderLetter(load);
     }
 
     private LetterSpec letterSpec(Letter letter, MusicBox box, LetterFormat format) {
@@ -133,43 +135,47 @@ public class CardService {
                 Times.monthDay(letter.getCreatedAt()), letter.getSeqNo(), format);
     }
 
-    private Path renderLetter(LetterSpec spec) {
-        return render(spec.kind(), spec.id(), spec.version(), () -> {
-            long start = System.nanoTime();
-            return new Fetched<>(spec.thumbnailUrl() == null ? null : thumbnails.fetch(spec.thumbnailUrl()), start);
-        }, fetched -> {
-            BufferedImage thumb = thumbnails.decode(fetched.data());
-            CardRenderer.LetterCard card = new CardRenderer.LetterCard(spec.title(), spec.artist(), spec.message(),
-                    spec.nickname(), spec.boxTitle(), thumb, siteHost, spec.youtube(), spec.dateText(), spec.seqNo());
-            BufferedImage img = spec.format() == LetterFormat.OG ? renderer.letterOg(card) : renderer.letterStory(card);
-            metrics.cardRendered(spec.kind(), System.nanoTime() - fetched.startNanos());
-            return img;
-        });
+    /** load 는 그릴 값을 읽는다(없으면 NotFound). 새로 그린 뒤 같은 load 로 편지가 아직 있는지 다시 확인한다. */
+    private Path renderLetter(Supplier<LetterSpec> load) {
+        LetterSpec spec = load.get();
+        long start = System.nanoTime();
+        return render(spec.kind(), spec.id(), spec.version(),
+                () -> spec.thumbnailUrl() == null ? null : thumbnails.fetch(spec.thumbnailUrl()),
+                bytes -> {
+                    BufferedImage thumb = thumbnails.decode(bytes);
+                    CardRenderer.LetterCard card = new CardRenderer.LetterCard(spec.title(), spec.artist(),
+                            spec.message(), spec.nickname(), spec.boxTitle(), thumb, siteHost, spec.youtube(),
+                            spec.dateText(), spec.seqNo());
+                    BufferedImage img = spec.format() == LetterFormat.OG ? renderer.letterOg(card)
+                            : renderer.letterStory(card);
+                    metrics.cardRendered(spec.kind(), System.nanoTime() - start);
+                    return img;
+                }, () -> stillThere(load));
     }
 
     public Path boxCard(String slug) {
-        BoxSpec spec = readTx.execute(s -> {
+        Supplier<BoxSpec> load = () -> readTx.execute(s -> {
             MusicBox box = boxes.findBySlug(slug).filter(MusicBox::isPublic)
                     .orElseThrow(() -> new Exceptions.NotFoundException("카드를 찾을 수 없어요."));
             return boxOgSpec(box);
         });
-        return renderBox(spec);
+        return renderBox(load);
     }
 
     public Path ownerBoxCard(Long memberId, Long boxId) {
-        BoxSpec spec = readTx.execute(s -> boxOgSpec(ownedPublicBox(memberId, boxId)));
-        return renderBox(spec);
+        Supplier<BoxSpec> load = () -> readTx.execute(s -> boxOgSpec(ownedPublicBox(memberId, boxId)));
+        return renderBox(load);
     }
 
     /** 박스 스토리(9:16). 주인이 인스타그램 스토리에 올린다. 유튜브 데이터 없이 그린다. */
     public Path ownerBoxStory(Long memberId, Long boxId) {
-        BoxSpec spec = readTx.execute(s -> {
+        Supplier<BoxSpec> load = () -> readTx.execute(s -> {
             MusicBox box = ownedPublicBox(memberId, boxId);
             Instant now = clock.instant();
             String version = Integer.toHexString(box.cardVersion(now).hashCode());
             return boxSpec(BOX_STORY, box, version, List.of(), box.isSealed(now));
         });
-        return renderBox(spec);
+        return renderBox(load);
     }
 
     private MusicBox ownedPublicBox(Long memberId, Long boxId) {
@@ -202,9 +208,10 @@ public class CardService {
                 host + "/b/" + box.getSlug());
     }
 
-    private Path renderBox(BoxSpec spec) {
+    private Path renderBox(Supplier<BoxSpec> load) {
+        BoxSpec spec = load.get();
+        long start = System.nanoTime();
         return render(spec.kind(), spec.id(), spec.version(), () -> {
-            long start = System.nanoTime();
             List<byte[]> files = new ArrayList<>();
             for (String url : spec.thumbnailUrls()) {
                 byte[] f = thumbnails.fetch(url);
@@ -212,10 +219,10 @@ public class CardService {
                     files.add(f);
                 }
             }
-            return new Fetched<>(files, start);
-        }, fetched -> {
+            return files;
+        }, files -> {
             List<BufferedImage> thumbs = new ArrayList<>();
-            for (byte[] f : fetched.data()) {
+            for (byte[] f : files) {
                 BufferedImage t = thumbnails.decode(f);
                 if (t != null) {
                     thumbs.add(t);
@@ -224,9 +231,9 @@ public class CardService {
             CardRenderer.BoxCard card = new CardRenderer.BoxCard(spec.title(), spec.description(), spec.letterCount(),
                     thumbs, spec.sealed(), spec.sealUntilText(), siteHost, spec.linkText());
             BufferedImage img = BOX_OG.equals(spec.kind()) ? renderer.boxOg(card) : renderer.boxStory(card);
-            metrics.cardRendered(spec.kind(), System.nanoTime() - fetched.startNanos());
+            metrics.cardRendered(spec.kind(), System.nanoTime() - start);
             return img;
-        });
+        }, () -> stillThere(load));
     }
 
     /** 영상 정보를 카드에 써도 되는가: 30일 안의 스냅샷이고, 삭제·비공개로 정보가 지워지지 않았다. */
@@ -240,25 +247,32 @@ public class CardService {
     }
 
     public Path siteCard() {
-        return render("site-og", "site", "v1", () -> new Fetched<>(null, System.nanoTime()),
-                ignored -> renderer.siteOg(siteHost));
+        return render("site-og", "site", "v1", () -> null, ignored -> renderer.siteOg(siteHost), () -> true);
     }
 
-    /** 슬롯 밖에서 받아 둔 썸네일 바이트와 받기 시작한 시각(렌더 시간 지표는 받기부터 잰다). */
-    private record Fetched<T>(T data, long startNanos) {
+    /** 그릴 값을 다시 읽어 편지·박스가 아직 카드를 낼 상태인지(새로 그린 뒤 지우기와 겹쳤는지 볼 때). */
+    private static boolean stillThere(Supplier<?> load) {
+        try {
+            load.get();
+            return true;
+        } catch (Exceptions.NotFoundException e) {
+            return false;
+        }
     }
 
     /**
-     * 캐시에 있으면 그 파일, 없으면 fetch(슬롯 밖) 뒤 draw(슬롯 안)로 그린다.
-     * 렌더 슬롯이 모자라면 503 으로 다시 시도하게 한다.
+     * 캐시에 있으면 그 파일, 없으면 fetch(받기 슬롯) 뒤 draw(렌더 슬롯)로 그린다.
+     * 슬롯이 모자라면 503 으로 다시 시도하게 하고, 그리는 사이 지워졌으면 404.
      */
-    private <T> Path render(String kind, String id, String version, Supplier<Fetched<T>> fetch,
-                            Function<Fetched<T>, BufferedImage> draw) {
+    private <T> Path render(String kind, String id, String version, Supplier<T> fetch,
+                            Function<T, BufferedImage> draw, BooleanSupplier stillWanted) {
         try {
-            return cache.getOrRender(kind, id, version, fetch, draw);
+            return cache.getOrRender(kind, id, version, fetch, draw, stillWanted);
         } catch (CardCache.BusyException e) {
             metrics.cardBusy(kind);
             throw new Exceptions.UserFacingException(HttpStatus.SERVICE_UNAVAILABLE, "CARD_BUSY", BUSY_MESSAGE);
+        } catch (CardCache.GoneException e) {
+            throw new Exceptions.NotFoundException("카드를 찾을 수 없어요.");
         }
     }
 }
