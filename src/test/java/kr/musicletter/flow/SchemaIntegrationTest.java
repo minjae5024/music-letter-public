@@ -6,7 +6,7 @@ import java.util.List;
 import kr.musicletter.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
 
-/** Flyway V1~V7 이 빈 MySQL 8.4 에 만든 모양: 표 15개, 멱등·중복 방지 유니크 키, utf8mb4. */
+/** Flyway V1~V9 이 빈 MySQL 8.4 에 만든 모양: 표 15개, 멱등·중복 방지 유니크 키, utf8mb4. */
 class SchemaIntegrationTest extends IntegrationTest {
 
     @Test
@@ -28,7 +28,7 @@ class SchemaIntegrationTest extends IntegrationTest {
                 WHERE table_schema = DATABASE() AND table_name <> 'flyway_schema_history'""", String.class))
                 .containsExactly("utf8mb4_0900_ai_ci");
         assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success = 1 ORDER BY installed_rank",
-                String.class)).containsExactly("1", "2", "3", "4", "5", "6", "7");
+                String.class)).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
         // V2: 직접 적은 노래를 위해 영상 ID 는 선택 값. V3: 적은 노래는 제목(song_title)·가수(song_artist) 두 칸.
         // V4: 카드용 큰 썸네일(API가 maxres 를 줄 때만).
         assertThat(count("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()"
@@ -48,9 +48,13 @@ class SchemaIntegrationTest extends IntegrationTest {
         assertThat(jdbc.queryForList("SELECT column_name FROM information_schema.statistics WHERE table_schema = DATABASE()"
                 + " AND table_name = 'event_log' AND index_name = 'ix_event_created'", String.class))
                 .containsExactly("created_at");
-        // V6: 공개 신고로 공개가 자동 취소된 편지의 '검토 중' 표시.
-        assertThat(jdbc.queryForObject("SELECT is_nullable FROM information_schema.columns WHERE table_schema = DATABASE()"
-                + " AND table_name = 'letter' AND column_name = 'review_hold_at'", String.class)).isEqualTo("YES");
+        // V9: 자동 공개 중지를 없애면서 V6 의 '검토 중' 표시를 지웠다.
+        assertThat(count("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()"
+                + " AND table_name = 'letter' AND column_name = 'review_hold_at'")).isZero();
+        // V8: 공개 목록(박스·상태로 찾아 공개한 시각 순)을 정렬 없이 읽는 인덱스.
+        assertThat(jdbc.queryForList("SELECT column_name FROM information_schema.statistics WHERE table_schema = DATABASE()"
+                + " AND table_name = 'letter' AND index_name = 'ix_letter_box_status_published' ORDER BY seq_in_index", String.class))
+                .containsExactly("box_id", "status", "published_at");
     }
 
     @Test

@@ -130,6 +130,8 @@ ml:
     api-key: ${ML_YT_API_KEY:}
     search-daily-limit: ${ML_YT_SEARCH_DAILY_LIMIT:95}
     units-daily-limit: ${ML_YT_UNITS_DAILY_LIMIT:9000}
+    # IP 하나가 하루에 쿼터를 쓸 수 있는 검색 수(캐시에 있는 검색은 세지 않는다)
+    ip-search-daily-limit: ${ML_YT_IP_SEARCH_DAILY_LIMIT:15}
   mail:
     mode: ${ML_MAIL_MODE:smtp}
     from: ${ML_MAIL_FROM:${ML_MAIL_USER:}}

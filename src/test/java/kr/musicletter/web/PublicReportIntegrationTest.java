@@ -15,8 +15,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -26,11 +24,11 @@ import kr.musicletter.app.common.Exceptions.RateLimitedException;
 import kr.musicletter.app.common.Exceptions.UserFacingException;
 import kr.musicletter.app.notify.OutboxWorker;
 import kr.musicletter.app.report.ReportService;
-import kr.musicletter.app.report.ReportService.PublicReport;
 import kr.musicletter.domain.Letter;
 import kr.musicletter.domain.LetterStatus;
 import kr.musicletter.domain.Member;
 import kr.musicletter.domain.MusicBox;
+import kr.musicletter.domain.Report;
 import kr.musicletter.domain.ReportEnums.ReportAction;
 import kr.musicletter.domain.ReportReason;
 import kr.musicletter.support.IntegrationTest;
@@ -39,11 +37,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 공개 신고는 로그인한 회원만 한다. 개인정보·성적인 내용이거나 서로 다른 회원 2명이 신고하면 공개를 자동으로 멈추고
- * '검토 중'으로 표시해 주인이 다시 공개하지 못한다. 운영자가 조치하거나 남은 신고를 모두 기각하면 풀린다.
+ * 공개 신고는 로그인한 회원만 한다. 신고만으로 공개를 멈추지 않고 운영자가 확인해 정한다.
  */
 class PublicReportIntegrationTest extends IntegrationTest {
 
@@ -58,9 +54,6 @@ class PublicReportIntegrationTest extends IntegrationTest {
 
     @Autowired
     OutboxWorker worker;
-
-    @Autowired
-    TransactionTemplate tx;
 
     /** 브라우저처럼 /api/session 의 CSRF 쿠키와 토큰을 붙인다. */
     private RequestPostProcessor browserCsrf() throws Exception {
@@ -131,7 +124,7 @@ class PublicReportIntegrationTest extends IntegrationTest {
                         .content("{\"letterRef\":\"" + letter.getPublicId() + "\",\"reason\":\"SPAM\",\"detail\":\"\","
                                 + "\"email\":\"old@example.com\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.notice").value(containsString("24시간 안에")));
+                .andExpect(jsonPath("$.notice").value(containsString("운영자가 확인")));
 
         assertThat(jdbc.queryForMap("SELECT reporter_type, reporter_member_id, contact_email FROM report"))
                 .containsEntry("reporter_type", "PUBLIC")
@@ -140,152 +133,89 @@ class PublicReportIntegrationTest extends IntegrationTest {
                         .isEqualTo(reporter.getId()));
         // 스팸 신고 한 건은 공개를 멈추지 않는다.
         assertThat(fixtures.letter(letter.getPublicId()).getStatus()).isEqualTo(LetterStatus.PUBLISHED);
-        assertThat(fixtures.letter(letter.getPublicId()).isUnderReview()).isFalse();
     }
 
     @Test
-    void 개인정보_신고는_바로_공개를_멈추고_주인은_검토가_끝날_때까지_다시_공개할_수_없다() throws Exception {
+    void 개인정보_신고도_공개를_유지하고_운영자가_숨기면_공개_목록과_카드에서_빠진다() throws Exception {
         Member owner = fixtures.member("owner");
         Member reporter = fixtures.member("reporter");
         MusicBox box = fixtures.box(owner, "공개 박스");
         Letter letter = publishedLetter(owner, box, "a", "전화번호가 적힌 편지");
         cards.publicLetterCard(letter.getPublicId(), CardService.LetterFormat.OG);
-        assertThat(cardFiles(letter.getPublicId())).isEqualTo(1);
-        assertThat(fixtures.reload(box).getPublishedCount()).isEqualTo(1);
 
         mvc.perform(post("/api/report").with(browserCsrf()).with(authentication(fixtures.auth(reporter)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(reportJson(letter.getPublicId(), "PRIVACY")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.notice").value(containsString("공개 목록에서 내려")));
+                .andExpect(jsonPath("$.notice").value(containsString("운영자가 확인")));
 
-        Letter held = fixtures.letter(letter.getPublicId());
-        assertThat(held.getStatus()).isEqualTo(LetterStatus.RECEIVED);
-        assertThat(held.getReviewHoldAt()).isEqualTo(clock.instant());
-        assertThat(held.getPublishedAt()).isNull();
+        Letter kept = fixtures.letter(letter.getPublicId());
+        assertThat(kept.getStatus()).isEqualTo(LetterStatus.PUBLISHED);
+        assertThat(fixtures.reload(box).getPublishedCount()).isEqualTo(1);
+        assertThat(cardFiles(letter.getPublicId())).isEqualTo(1);
+        mvc.perform(get("/api/boxes/" + box.getSlug() + "/songs")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.tiles.length()").value(1));
+
+        Long reportId = jdbc.queryForObject("SELECT id FROM report", Long.class);
+        reports.resolve(reportId, ReportAction.HIDE, null);
+
+        assertThat(fixtures.letter(letter.getPublicId()).getStatus()).isEqualTo(LetterStatus.ADMIN_BLOCKED);
         assertThat(fixtures.reload(box).getPublishedCount()).isZero();
         assertThat(cardFiles(letter.getPublicId())).isZero();
-        assertThat(count("SELECT COUNT(*) FROM event_log WHERE type = 'REPORT_CREATED'"
-                + " AND meta->>'$.review_hold' = 'true'")).isEqualTo(1);
-        // 공개 주소·목록·카드에서 빠진다.
-        mvc.perform(get("/api/boxes/" + box.getSlug() + "/letters/" + letter.getPublicId()))
-                .andExpect(status().isNotFound());
         mvc.perform(get("/api/boxes/" + box.getSlug() + "/songs")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.tiles.length()").value(0));
         mvc.perform(get("/cards/letter/" + letter.getPublicId() + ".png")).andExpect(status().isNotFound());
-
-        // 주인 수신함에는 '검토 중'으로 보이고, 다시 공개하면 409.
-        mvc.perform(get("/api/me/boxes/" + box.getId()).with(authentication(fixtures.auth(owner))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.tiles[0].underReview").value(true))
-                .andExpect(jsonPath("$.tiles[0].meta").value(containsString("검토 중")));
-        mvc.perform(post("/api/me/letters/" + letter.getId() + "/publish").with(browserCsrf())
-                        .with(authentication(fixtures.auth(owner))))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.message").value(containsString("운영자가 확인")));
-        // 숨겼다 꺼내도 표시는 남는다.
-        inbox.hide(owner.getId(), letter.getId());
-        inbox.unhide(owner.getId(), letter.getId());
+        // 운영자가 가린 편지는 주인이 다시 공개할 수 없다.
         assertThatThrownBy(() -> inbox.publish(owner.getId(), letter.getId())).isInstanceOf(UserFacingException.class);
-        assertThat(fixtures.letter(letter.getPublicId()).isUnderReview()).isTrue();
     }
 
     @Test
-    void 서로_다른_회원_두_명이_신고하면_공개를_멈추고_같은_회원의_거듭된_신고는_세지_않는다() {
+    void 여러_회원이_신고해도_공개를_유지하고_같은_회원의_거듭된_신고는_막는다() {
         Member owner = fixtures.member("owner");
         Member first = fixtures.member("first");
-        Member second = fixtures.member("second");
         MusicBox box = fixtures.box(owner, "공개 박스");
         Letter letter = publishedLetter(owner, box, "a", "기분 나쁜 편지");
 
-        PublicReport one = reports.reportByPublic(first.getId(), letter.getPublicId(), ReportReason.HARASSMENT, null);
-        assertThat(one.held()).isFalse();
+        reports.reportByPublic(first.getId(), letter.getPublicId(), ReportReason.SEXUAL, null);
         assertThatThrownBy(() -> reports.reportByPublic(first.getId(), letter.getPublicId(), ReportReason.HARASSMENT,
                 null)).isInstanceOf(UserFacingException.class).hasMessageContaining("이미 신고한");
-        assertThat(fixtures.letter(letter.getPublicId()).getStatus()).isEqualTo(LetterStatus.PUBLISHED);
+        reports.reportByPublic(fixtures.member("second").getId(), letter.getPublicId(), ReportReason.PRIVACY, null);
+        reports.reportByPublic(fixtures.member("third").getId(), letter.getPublicId(), ReportReason.OTHER, null);
 
-        PublicReport two = reports.reportByPublic(second.getId(), letter.getPublicId(), ReportReason.OTHER, null);
-
-        assertThat(two.held()).isTrue();
-        assertThat(fixtures.letter(letter.getPublicId()).getStatus()).isEqualTo(LetterStatus.RECEIVED);
-        assertThat(fixtures.letter(letter.getPublicId()).isUnderReview()).isTrue();
-        assertThat(fixtures.reload(box).getPublishedCount()).isZero();
-        assertThat(count("SELECT COUNT(*) FROM report")).isEqualTo(2);
-        // 공개가 멈춘 편지는 더 신고할 수 없다(공개된 편지만 받는다).
-        assertThatThrownBy(() -> reports.reportByPublic(fixtures.member("third").getId(), letter.getPublicId(),
-                ReportReason.OTHER, null)).hasMessageContaining("공개된 편지만");
+        Letter kept = fixtures.letter(letter.getPublicId());
+        assertThat(kept.getStatus()).isEqualTo(LetterStatus.PUBLISHED);
+        assertThat(fixtures.reload(box).getPublishedCount()).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM report")).isEqualTo(3);
     }
 
     @Test
-    void 다른_회원의_신고가_편지_잠금을_기다리는_사이에_커밋돼도_두_명으로_센다() throws Exception {
-        Member owner = fixtures.member("owner");
-        Member first = fixtures.member("first");
-        Member second = fixtures.member("second");
-        MusicBox box = fixtures.box(owner, "공개 박스");
-        Letter letter = publishedLetter(owner, box, "a", "기분 나쁜 편지");
-
-        ExecutorService pool = Executors.newSingleThreadExecutor();
-        try {
-            PublicReport late = tx.execute(status -> {
-                // 이 트랜잭션의 첫 일반 읽기로 MySQL REPEATABLE READ 스냅샷이 잡힌다. 그 뒤에 다른 회원의 신고가 커밋된다.
-                jdbc.queryForObject("SELECT COUNT(*) FROM report", Long.class);
-                try {
-                    pool.submit(() -> reports.reportByPublic(first.getId(), letter.getPublicId(),
-                            ReportReason.HARASSMENT, null)).get();
-                } catch (Exception e) {
-                    throw new IllegalStateException(e);
-                }
-                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM report", Long.class)).isZero();
-                return reports.reportByPublic(second.getId(), letter.getPublicId(), ReportReason.HARASSMENT, null);
-            });
-
-            assertThat(late).isNotNull();
-            assertThat(late.held()).isTrue();
-        } finally {
-            pool.shutdownNow();
-        }
-        assertThat(fixtures.letter(letter.getPublicId()).isUnderReview()).isTrue();
-        assertThat(fixtures.reload(box).getPublishedCount()).isZero();
-    }
-
-    @Test
-    void 운영자가_남은_신고를_모두_기각해야_검토_중이_풀려_다시_공개할_수_있다() {
+    void 운영자가_신고를_기각하면_공개를_그대로_유지한다() {
         Member owner = fixtures.member("owner");
         MusicBox box = fixtures.box(owner, "공개 박스");
         Letter letter = publishedLetter(owner, box, "a", "괜찮은 편지");
-        PublicReport one = reports.reportByPublic(fixtures.member("first").getId(), letter.getPublicId(),
+        Report one = reports.reportByPublic(fixtures.member("first").getId(), letter.getPublicId(),
                 ReportReason.HARASSMENT, null);
-        PublicReport two = reports.reportByPublic(fixtures.member("second").getId(), letter.getPublicId(),
-                ReportReason.HARASSMENT, null);
-        assertThat(two.held()).isTrue();
+        Report two = reports.reportByPublic(fixtures.member("second").getId(), letter.getPublicId(),
+                ReportReason.PRIVACY, null);
 
-        reports.resolve(one.report().getId(), ReportAction.NONE, "문제없음");
-        assertThat(fixtures.letter(letter.getPublicId()).isUnderReview()).isTrue();
-        assertThatThrownBy(() -> inbox.publish(owner.getId(), letter.getId())).isInstanceOf(UserFacingException.class);
+        reports.resolve(one.getId(), ReportAction.NONE, "문제없음");
+        reports.resolve(two.getId(), ReportAction.NONE, "문제없음");
 
-        reports.resolve(two.report().getId(), ReportAction.NONE, "문제없음");
-        Letter released = fixtures.letter(letter.getPublicId());
-        assertThat(released.isUnderReview()).isFalse();
-        assertThat(released.getStatus()).isEqualTo(LetterStatus.RECEIVED);
-
-        inbox.publish(owner.getId(), letter.getId());
         assertThat(fixtures.letter(letter.getPublicId()).getStatus()).isEqualTo(LetterStatus.PUBLISHED);
         assertThat(fixtures.reload(box).getPublishedCount()).isEqualTo(1);
     }
 
     @Test
-    void 운영자가_임시조치하면_검토_중이_끝나고_복원하면_주인이_다시_공개를_정한다() {
+    void 운영자가_임시조치한_편지를_복원하면_주인이_다시_공개를_정한다() {
         Member owner = fixtures.member("owner");
         MusicBox box = fixtures.box(owner, "공개 박스");
         Letter letter = publishedLetter(owner, box, "a", "성적인 편지");
-        PublicReport held = reports.reportByPublic(fixtures.member("reporter").getId(), letter.getPublicId(),
+        Report report = reports.reportByPublic(fixtures.member("reporter").getId(), letter.getPublicId(),
                 ReportReason.SEXUAL, null);
-        assertThat(held.held()).isTrue();
 
-        reports.resolve(held.report().getId(), ReportAction.TEMP_BLOCK, null);
+        reports.resolve(report.getId(), ReportAction.TEMP_BLOCK, null);
         Letter blocked = fixtures.letter(letter.getPublicId());
         assertThat(blocked.getStatus()).isEqualTo(LetterStatus.ADMIN_BLOCKED);
-        assertThat(blocked.isUnderReview()).isFalse();
         assertThat(fixtures.reload(box).getPublishedCount()).isZero();
 
         reports.restore(letter.getId(), null);
@@ -354,12 +284,12 @@ class PublicReportIntegrationTest extends IntegrationTest {
         Letter a = publishedLetter(owner, box, "a", "편지 하나");
         clock.advance(Duration.ofSeconds(11));
         Letter b = publishedLetter(owner, box, "b", "편지 둘");
-        PublicReport first = reports.reportByPublic(withEmail.getId(), a.getPublicId(), ReportReason.SPAM, null);
-        PublicReport second = reports.reportByPublic(withoutEmail.getId(), b.getPublicId(), ReportReason.SPAM, null);
+        Report first = reports.reportByPublic(withEmail.getId(), a.getPublicId(), ReportReason.SPAM, null);
+        Report second = reports.reportByPublic(withoutEmail.getId(), b.getPublicId(), ReportReason.SPAM, null);
         MAIL.purgeEmailFromAllMailboxes();
 
-        reports.resolve(first.report().getId(), ReportAction.HIDE, null);
-        reports.resolve(second.report().getId(), ReportAction.NONE, null);
+        reports.resolve(first.getId(), ReportAction.HIDE, null);
+        reports.resolve(second.getId(), ReportAction.NONE, null);
         worker.processDue();
 
         assertThat(count("SELECT COUNT(*) FROM notification_outbox WHERE type = 'REPORT_RESULT'")).isEqualTo(1);

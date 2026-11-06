@@ -49,7 +49,7 @@ public final class Dtos {
                              String meta,
                              String thumb, String tone, String initial, String play, String note, String yt,
                              String ytLabel, String message, String status, boolean unread, boolean canBlock,
-                             String pageUrl, boolean underReview) {
+                             String pageUrl) {
     }
 
     public record SongsPage(BoxPublic box, List<LetterTile> tiles, int page, int totalPages, List<Reason> reasons) {

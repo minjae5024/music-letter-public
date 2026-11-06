@@ -24,8 +24,8 @@ class YoutubeCatalogIntegrationTest extends IntegrationTest {
 
     @Test
     void 검색_결과는_7일_캐시하고_같은_검색은_쿼터를_쓰지_않는다() {
-        SearchResult first = catalog.search("  밤   산책 ", "actor");
-        SearchResult second = catalog.search("밤 산책", "actor");
+        SearchResult first = catalog.search("  밤   산책 ", "actor", "ip");
+        SearchResult second = catalog.search("밤 산책", "actor", "ip");
 
         assertThat(first.source()).isEqualTo("api");
         assertThat(first.items()).extracting(VideoInfo::videoId).containsExactly("dQw4w9WgXcQ");
@@ -37,24 +37,41 @@ class YoutubeCatalogIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void IP별_하루_검색_한도를_넘으면_그_IP의_새_검색만_막고_쿼터를_쓰지_않는다() {
+        catalog.search("밤 산책", null, "busy");
+        redis.opsForValue().set("ml:yt:quota:ip:busy:" + pacificDay(), "15");
+
+        SearchResult limited = catalog.search("여름 드라이브", null, "busy");
+
+        assertThat(limited.status()).isEqualTo("unavailable");
+        assertThat(redis.opsForValue().get("ml:yt:quota:search:" + pacificDay())).isEqualTo("1");
+        assertThat(count("SELECT COUNT(*) FROM event_log WHERE type = 'SEARCH' AND meta->>'$.result' = 'ip_limited'"))
+                .isEqualTo(1);
+        // 캐시에 있는 검색과 다른 IP 의 검색, 사이트 전체의 검색은 그대로다.
+        assertThat(catalog.search("밤 산책", null, "busy").source()).isEqualTo("cache");
+        assertThat(catalog.search("여름 드라이브", null, "other").status()).isEqualTo("ok");
+        assertThat(catalog.searchAvailable()).isTrue();
+    }
+
+    @Test
     void 보낼_수_없는_영상은_검색_결과에서_뺀다() {
-        SearchResult result = catalog.search("예시", null);
+        SearchResult result = catalog.search("예시", null, "ip");
 
         assertThat(result.items()).isEmpty();
     }
 
     @Test
     void 하루_검색_한도를_넘으면_검색을_끄고_링크_붙여넣기만_연다() {
-        catalog.search("밤 산책", null);
+        catalog.search("밤 산책", null, "ip");
         redis.opsForValue().set("ml:yt:quota:search:" + pacificDay(), "95");
 
-        SearchResult over = catalog.search("여름 드라이브", null);
+        SearchResult over = catalog.search("여름 드라이브", null, "ip");
 
         assertThat(over.status()).isEqualTo("unavailable");
         assertThat(catalog.searchAvailable()).isFalse();
-        assertThat(catalog.search("비 오는 날", null).status()).isEqualTo("unavailable");
+        assertThat(catalog.search("비 오는 날", null, "ip").status()).isEqualTo("unavailable");
         // 캐시된 검색과 링크 확인은 계속 된다.
-        assertThat(catalog.search("밤 산책", null).source()).isEqualTo("cache");
+        assertThat(catalog.search("밤 산책", null, "ip").source()).isEqualTo("cache");
         assertThat(catalog.resolveUrl("https://youtu.be/kJQP7kiw5Fk").title()).isEqualTo("샘플 곡 - 비 오는 날");
         assertThat(count("SELECT COUNT(*) FROM event_log WHERE type = 'SEARCH' AND meta->>'$.result' = 'unavailable'"))
                 .isEqualTo(2);
@@ -62,7 +79,7 @@ class YoutubeCatalogIntegrationTest extends IntegrationTest {
 
     @Test
     void 짧은_검색어와_유튜브가_아닌_링크는_거절한다() {
-        assertThatThrownBy(() -> catalog.search(" a ", null)).isInstanceOf(UserFacingException.class)
+        assertThatThrownBy(() -> catalog.search(" a ", null, "ip")).isInstanceOf(UserFacingException.class)
                 .hasMessageContaining("두 글자");
         assertThatThrownBy(() -> catalog.resolveUrl("https://vimeo.com/123")).isInstanceOf(UserFacingException.class)
                 .hasMessageContaining("유튜브 링크가 아니에요");
@@ -71,7 +88,7 @@ class YoutubeCatalogIntegrationTest extends IntegrationTest {
     }
     @Test
     void 어린이용_영상은_검색에서_빼고_링크로도_보낼_수_없다() {
-        assertThat(catalog.search("어린이용", null).items()).extracting(VideoInfo::videoId).doesNotContain("KidsSample1");
+        assertThat(catalog.search("어린이용", null, "ip").items()).extracting(VideoInfo::videoId).doesNotContain("KidsSample1");
         VideoInfo kids = catalog.resolveUrl("https://youtu.be/KidsSample1");
         assertThat(kids.madeForKids()).isTrue();
         assertThatThrownBy(() -> catalog.requireSendable(kids)).isInstanceOf(UserFacingException.class)
@@ -101,6 +118,6 @@ class YoutubeCatalogIntegrationTest extends IntegrationTest {
         assertThat(cached.fetchedAt()).isEqualTo(fetched);
         assertThat(cached.toSnapshot().fetchedAt()).isEqualTo(fetched);
         // 검색으로 채운 영상도 받은 시각을 갖는다.
-        assertThat(catalog.search("밤 산책", null).items().get(0).fetchedAt()).isEqualTo(clock.instant());
+        assertThat(catalog.search("밤 산책", null, "ip").items().get(0).fetchedAt()).isEqualTo(clock.instant());
     }
 }

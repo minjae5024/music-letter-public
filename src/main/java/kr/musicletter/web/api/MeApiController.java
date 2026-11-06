@@ -236,9 +236,9 @@ public class MeApiController {
         reports.reportByMember(me.memberId(), id, PublicApiController.parseReason(body.reason()), body.detail());
         if (Dtos.flag(body.alsoBlock())) {
             inbox.blockSender(me.memberId(), id, true);
-            return new Dtos.Notice("신고하고 보낸 사람을 차단했어요. 편지는 숨겼고, 24시간 안에 확인할게요.");
+            return new Dtos.Notice("신고하고 보낸 사람을 차단했어요. 편지는 숨겼고, 운영자가 확인할게요.");
         }
-        return new Dtos.Notice("신고했어요. 편지는 숨겼고, 24시간 안에 확인할게요.");
+        return new Dtos.Notice("신고했어요. 편지는 숨겼고, 운영자가 확인할게요.");
     }
 
     @PostMapping("/letters/{id}/block-sender")

@@ -45,6 +45,10 @@ public class YoutubeQuota {
         return counters.increment("ml:yt:quota:search:" + day(now), TTL);
     }
 
+    public long incrementIpSearch(String ipHash, Instant now) {
+        return counters.increment("ml:yt:quota:ip:" + ipHash + ":" + day(now), TTL);
+    }
+
     public long incrementUnits(Instant now, int units) {
         return counters.incrementBy("ml:yt:quota:units:" + day(now), units, TTL);
     }

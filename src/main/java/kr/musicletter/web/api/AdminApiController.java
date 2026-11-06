@@ -194,8 +194,6 @@ public class AdminApiController {
         m.put("publicId", letter.getPublicId());
         m.put("status", letter.getStatus().name());
         m.put("adminBlockUntil", letter.getAdminBlockUntil() == null ? null : Times.full(letter.getAdminBlockUntil()));
-        // 공개 신고로 공개가 자동 취소되어 결정을 기다리는 편지(조치하거나 남은 신고를 모두 기각하면 풀린다).
-        m.put("reviewHoldAt", letter.getReviewHoldAt() == null ? null : Times.full(letter.getReviewHoldAt()));
         m.put("box", box == null ? null : Map.of("slug", box.getSlug(), "title", box.getTitle(),
                 "suspended", box.isSuspended(), "active", box.isActive()));
         m.put("seqNo", letter.getSeqNo());

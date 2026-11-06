@@ -7,7 +7,7 @@
 - 소셜 로그인(카카오·Google·네이버, 키가 있는 것만 켜짐). 처음 로그인하면 만 14세 이상 확인과 약관 동의를 받는다.
 - 뮤직박스는 한 사람이 여러 개 만들 수 있다. 날짜 봉인을 걸면 그날까지 곡 수와 도착 시각만 보이고, 일찍 열 수도 있다.
 - 공유한 박스 링크(`/b/{slug}`)를 열면 바로 노래 보내기 화면이다. 주인이 공개한 노래 목록은 `/b/{slug}/songs`에 있다.
-- 보내는 사람은 노래 제목과 가수를 직접 적어 보내는 것이 기본이다(가수는 선택). 유튜브 영상으로 고르고 싶으면 검색(YouTube Data API v3)이나 링크 붙여넣기를 쓴다. 미리듣기는 youtube-nocookie 임베드다. 검색·링크 확인(`/api/yt/*`)은 보내기 화면이 준 토큰(박스와 이 브라우저의 발신자 쿠키에 묶임, 6시간)이 있어야 하고, 연령 제한·라이브·어린이용(madeForKids)·퍼가기 금지 영상은 받지 않는다. 편지의 영상 정보는 매일 04:30 에 25일 지난 것을 다시 받고, 29일 안에 다시 받지 못하면 영상 ID까지 지운다(신고에 복사한 영상 ID도 같은 기준). 새 편지 알림에는 곡명을 넣지 않는다.
+- 보내는 사람은 노래 제목과 가수를 직접 적어 보내는 것이 기본이다(가수는 선택). 유튜브 영상으로 고르고 싶으면 검색(YouTube Data API v3)이나 링크 붙여넣기를 쓴다. 미리듣기는 youtube-nocookie 임베드다. 검색·링크 확인(`/api/yt/*`)은 보내기 화면이 준 토큰(박스와 이 브라우저의 발신자 쿠키에 묶임, 6시간)이 있어야 하고, 쿼터를 쓰는 검색(캐시에 없는 검색)은 IP당 하루 15회까지다(`ML_YT_IP_SEARCH_DAILY_LIMIT`, 넘으면 그 IP 만 직접 적기로 안내한다). 연령 제한·라이브·어린이용(madeForKids)·퍼가기 금지 영상은 받지 않는다. 편지의 영상 정보는 매일 04:30 에 25일 지난 것을 다시 받고, 29일 안에 다시 받지 못하면 영상 ID까지 지운다(신고에 복사한 영상 ID도 같은 기준). 새 편지 알림에는 곡명을 넣지 않는다.
 - 편지마다 공개(곡+메시지)·숨김·삭제를 정한다. 공개한 편지는 박스 페이지와 OG 카드(2:1)·스토리 카드(9:16)로 나간다. 박스도 링크 미리보기(2:1)와 스토리(9:16, 유튜브 데이터 없음) 카드가 있다. 카드의 유튜브 썸네일 사용은 쿼터 감사에서 확인받는다.
 - 새 편지·봉인 열림은 이메일(Gmail SMTP) 또는 카카오톡 나에게 보내기로 알린다. 새 편지 알림은 박스마다 묶는다: 한동안 조용하던 박스의 첫 통은 바로, 그 뒤 20분 안에 온 편지는 모아서 "N통 더" 한 번(편지가 계속 오면 20분마다), 박스마다 하루 20번까지. 박스를 지우면 모아 두던 알림은 보내지 않는다. 보낸 사람은 "주인이 열면 한 번 알림"을 신청할 수 있다.
 - 메일을 쓸 수 없을 때는 `ML_MAIL_MODE=disabled`로 띄운다(Gmail 계정 준비 전). 이메일 알림·이메일 인증·발신자의 "열면 알림" 신청·신고 결과 메일이 화면에서 모두 숨고 API 는 거부한다. 이메일 알림을 골라 둔 회원은 그동안 알림을 받지 않지만 주소와 선택은 지우지 않아 다시 켜면 그대로 돌아온다("설정").
@@ -16,7 +16,7 @@
 - 보낸 편지는 보낸 사람이 고치거나 지울 수 없다(문의 메일로 요청해도). 보내기 버튼 위에 공개될 수 있다는 점과 보관하는 정보를 알린다.
 - 별명은 공개 화면과 카드에 "(별명)"으로 표시한다(보낸 사람이 직접 적은 이름).
 - 신고(수신자·공개, 모달 창), 관리자 조치(숨김·30일 임시조치·삭제), 발신자 차단(성공처럼 보이고 저장하지 않음. 발신 제한·봇 확인·필터는 다른 발신자와 똑같이 거친다). 수신자는 신고하면서 보낸 사람 차단을 함께 고를 수 있다. 차단은 보낸 사람의 브라우저 쿠키(`ml_sid`) 기준이라 다른 앱·브라우저에서 보내면 걸리지 않고, 화면·약관도 그만큼만 약속한다.
-- 공개된 편지 신고는 로그인한 회원만 한다(하루 10건, `ML_RL_MEMBER_REPORT_DAILY`). 개인정보·성적인 내용이거나 서로 다른 회원 2명이 신고하면 공개를 자동으로 멈추고 '검토 중'으로 표시한다(`letter.review_hold_at`). 그동안 주인은 다시 공개할 수 없고, 운영자가 조치하거나 남은 신고를 모두 기각하면 풀린다. 결과 메일은 신고한 회원의 인증된 이메일로만 보낸다.
+- 공개된 편지 신고는 로그인한 회원만 한다(하루 10건, `ML_RL_MEMBER_REPORT_DAILY`). 신고만으로 공개가 자동으로 내려가지는 않는다. 운영자가 관리 화면에서 확인해 숨김·임시조치·삭제나 기각(공개 유지)을 정한다. 결과 메일은 신고한 회원의 인증된 이메일로만 보낸다.
 - 관리자 직접 조치: 편지 삭제(임시조치한 편지 포함), 박스 정지·해제(공개 페이지·보내기 410, 주인은 수신함을 그대로 본다), 보낸 사람을 모든 박스에서 1년 막기(브라우저 구분값 해시 기준). 관리 화면에서 박스 주소나 편지 주소로 찾고, 조치는 event_log 의 ADMIN_ACTION 으로 남는다. 복원은 조치 전에 숨겨져 있던 편지를 숨김으로 돌린다.
 - 임시조치한 공개 편지의 주소는 404 대신 451 "권리침해 신고로 임시조치된 편지예요"(기한 포함, 기한이 지나 결정을 기다리는 동안에는 날짜 없이)를 보인다. 결정이 필요한 임시조치(만료 7일 전·만료)는 관리 화면 대시보드에 늘 보이고, 디스코드에는 편지마다 단계별로 한 번만 알린다.
 - 가입 화면은 필수 동의(만 14세, 약관, 개인정보 수집·이용)와 고지 표(목적·항목·보유 기간·동의하지 않을 때)를 보여 준다. 로그인 계정의 이메일은 따로 고른 사람만 알림용으로 저장하고, 알림 설정에서 지울 수 있다.
@@ -100,7 +100,7 @@ http://localhost:5173 이 Vite 개발 서버이고 `/api` 등은 8083 으로 넘
 | `web` | 화면·API 컨트롤러, 인증(OAuth·가입 확인), 보안 헤더·관리 화면 접근·접속 로그 필터 |
 | `config` | 설정 값(`ml.*`), 보안·세션 쿠키·예약 잡·운영 기동 검사 |
 
-DB 스키마는 `src/main/resources/db/migration/` 의 V1~V7 이다. V1 은 처음 스키마이고, 새 마이그레이션은 이전 판이 그대로 돌 수 있게(하위 호환으로) 다음 번호로 쓴다(V5: 박스·편지 낙관적 잠금 버전, 받기 멈춤·정지·알림 묶음 칸, `sender_ban`, `event_log(created_at)` 인덱스, V6: 신고 검토 중 표시 `letter.review_hold_at`, V7: 카카오 연결 끊기 재시도 `kakao_unlink_retry`). 규칙과 실패했을 때의 복구는 아래 "DB 변경과 복구"에 있다.
+DB 스키마는 `src/main/resources/db/migration/` 의 V1~V9 이다. V1 은 처음 스키마이고, 새 마이그레이션은 이전 판이 그대로 돌 수 있게(하위 호환으로) 다음 번호로 쓴다(V5: 박스·편지 낙관적 잠금 버전, 받기 멈춤·정지·알림 묶음 칸, `sender_ban`, `event_log(created_at)` 인덱스, V6: 신고 검토 중 표시 `letter.review_hold_at`, V7: 카카오 연결 끊기 재시도 `kakao_unlink_retry`, V8: 공개 목록 인덱스 `ix_letter_box_status_published`, V9: 자동 공개 중지를 없애면서 V6 의 `review_hold_at` 삭제). 규칙과 실패했을 때의 복구는 아래 "DB 변경과 복구"에 있다.
 편지 상태를 바꾸는 코드는 박스 행 → 편지 행 순서로 잠그고(`LetterLocks`), 공개 곡 수는 원자적 UPDATE 로만 바꾼다. 보내기가 `uk_letter_box_seq` 에 걸리면 letter_count 를 가장 큰 순번에 맞추고 한 번 다시 저장한다(디스코드 경고).
 
 ## 설정
@@ -123,7 +123,7 @@ env 는 컨테이너를 만들 때만 읽는다. `docker restart`나 `docker com
 4. **Google**: OAuth 동의 화면(외부, openid·email 범위)과 웹 클라이언트. 리디렉션 URI `https://<도메인>/login/oauth2/code/google`.
 5. **네이버**: 애플리케이션 등록(콜백 `https://<도메인>/login/oauth2/code/naver`) 뒤 검수를 신청한다. 검수 전까지는 키를 비워 두면 버튼이 숨는다.
 6. **Gmail**: 보내는 계정에 2단계 인증을 켜고 앱 비밀번호를 만든다(`ML_MAIL_USER`, `ML_MAIL_APP_PASSWORD`). 개인 계정 대신 알림 발송 전용 계정을 권한다. 보내는 사람 이름은 `ML_MAIL_FROM="Music Letter <그 계정 주소>"`로 정하고, 답장은 `ML_CONTACT_EMAIL`로 간다(앱이 Reply-To를 붙인다). 하루 450통에서 스스로 멈추고 나머지는 저녁 요약으로 묶는다. 구글 계정 비밀번호를 바꾸면 앱 비밀번호가 모두 폐기되므로 새로 만들어 넣는다(로그인이 거절되면 디스코드로 바로 알린다). 계정을 아직 못 쓰면 `ML_MAIL_MODE=disabled`로 띄운다("설정"). 이메일 기능이 화면에서 숨고 이 항목의 값이 비어도 기동한다.
-7. **운영 연락처**: 신고·문의 전용 이메일(`ML_CONTACT_EMAIL`)과 개인정보처리방침에 적을 보호책임자 성명(`ML_OPERATOR_NAME`). 성명이 비었거나 예시의 자리표시·기본값이면 운영 기동이 멈춘다. 문의 이메일이 주소 하나의 형식이 아니거나 `ML_MAIL_FROM`에 예시 주소(`발송계정@gmail.com`)가 남아 있어도 멈춘다(smtp 일 때만). 신고는 24시간 안에 1차 조치한다.
+7. **운영 연락처**: 신고·문의 전용 이메일(`ML_CONTACT_EMAIL`)과 개인정보처리방침에 적을 보호책임자 성명(`ML_OPERATOR_NAME`). 성명이 비었거나 예시의 자리표시·기본값이면 운영 기동이 멈춘다. 문의 이메일이 주소 하나의 형식이 아니거나 `ML_MAIL_FROM`에 예시 주소(`발송계정@gmail.com`)가 남아 있어도 멈춘다(smtp 일 때만).
 8. **디스코드 웹훅**(`ML_DISCORD_WEBHOOK_URL`, 필수): 운영 경보를 받는다(위 '기능'의 운영 경보). 비었거나 `https://`로 시작하지 않으면 운영 기동이 멈춘다. 서버가 통째로 꺼지면 앱이 보내는 알림도 오지 않는다(외부 업타임 점검은 정하지 않았다). **GA4 측정 ID**·**후원 링크**는 선택이다.
 9. **비밀 키 3개**: 서버에서 `openssl rand -base64 48`로 만든다(`ML_CRYPTO_KEY`, `ML_HASH_PEPPER`, `ML_SENDER_COOKIE_KEY`). 페퍼를 바꾸면 차단·제한 기록이 끊기므로 유출 때만 바꾼다.
 10. **관리자 지정**: 운영에서 한 번 로그인한 뒤 `제공자:식별번호`(예: `kakao:1234567890`)를 `ML_ADMIN_PROVIDER_IDS`에 넣고 같은 판을 다시 배포한다("설정"). 값은 서버에서 `sudo /opt/musicletter/ml-sql.sh -e "SELECT CONCAT(LOWER(provider), ':', provider_user_id) AS admin_id, created_at FROM member ORDER BY id DESC LIMIT 5"`로 찾는다. 관리자 권한은 로그인할 때 붙으므로 배포 뒤 아래 "관리 화면 접속"으로 다시 로그인한다.
@@ -178,7 +178,7 @@ SSH 터널(관리) ──────┴→ 127.0.0.1:8080 → ml-nginx 172.31.2
 플레이북이 하지 않는 것(본인이 한다):
 
 - Tailscale: 관리 콘솔 Machines에서 이 서버 노드의 메뉴 → Disable key expiry를 켠다. 켜지 않으면 노드 키가 만료돼(기본 180일) Actions 배포(`deploy.yml`)와 Tailscale 관리 접속이 함께 끊긴다. 서비스는 터널로 계속 떠 있어서 늦게 알게 된다.
-- Cloudflare: 서브도메인 CNAME(터널) 연결, SSL/TLS → Edge Certificates → **Always Use HTTPS**. 쿠키(`ML_XSRF`·`ml_sid`)가 Secure 라서 `http://`로 들어온 사람은 보내기가 403(CSRF)으로 실패한다(앱은 http를 https로 돌리지 않는다). cloudflared 는 `127.0.0.1:8080`(ml-nginx)으로 보낸다. `compose.yml`의 `ports:`를 고칠 때 `127.0.0.1:`을 빼지 않는다(위의 UFW 우회).
+- Cloudflare: Caching → Configuration → **Browser Cache TTL** 을 **Respect Existing Headers** 로 둔다. 다른 값이면 Cloudflare 가 카드의 짧은 캐시(편지 1분)를 그 값으로 늘려 브라우저로 보내, 공개를 멈춘 카드가 브라우저에 오래 남는다. 확인: `curl -sI https://<도메인>/cards/site.png | grep -i cache-control` 이 `max-age=600`. 서브도메인 CNAME(터널) 연결, SSL/TLS → Edge Certificates → **Always Use HTTPS**. 쿠키(`ML_XSRF`·`ml_sid`)가 Secure 라서 `http://`로 들어온 사람은 보내기가 403(CSRF)으로 실패한다(앱은 http를 https로 돌리지 않는다). cloudflared 는 `127.0.0.1:8080`(ml-nginx)으로 보낸다. `compose.yml`의 `ports:`를 고칠 때 `127.0.0.1:`을 빼지 않는다(위의 UFW 우회).
 - 백업 키와 Google Drive: 덤프를 `/var/backups/musicletter`에 7일 두고, 운영 금칙어 파일과 함께 age로 암호화해 Google Drive에 올린다(30일 보관, 휴지통을 거치지 않고 지운다). 덤프는 `docker exec ml-mysql`의 `mysqldump`로 뜬다(root 비밀번호는 컨테이너 환경에서 `MYSQL_PWD`로 넘겨 명령줄에 남지 않는다). 배포 직전에는 `deploy.sh`가 `backup.sh pre-deploy`로 한 번 더 뜬다(`ml-pre-deploy-<날짜>-<시각>.sql.gz`, 로컬만, 7일). 실패하면 디스코드로 알리고, 기록은 `journalctl -t musicletter-backup`에 남는다. Redis 는 세션·카운터뿐이라 백업하지 않는다(ml-redis 는 AOF 로 재시작을 견딘다).
   1. 암호화 키: 서버가 아니라 이 PC에서 `age-keygen -o musicletter-backup.key`. 출력된 공개키(`age1...`)만 서버에 넣는다. 개인키 파일 내용은 비밀번호 관리자에 넣고 PC의 파일은 지운다. 이 키가 없으면 백업을 열 수 없다.
   2. Google Drive 연결은 본인 터미널에서: `sudo rclone config` → n(새 리모트) → 이름 `gdrive` → Google Drive → scope는 `drive.file`(rclone이 만든 파일만 접근). 서버에 브라우저가 없으면 "Use auto config? n"을 고르고, 브라우저가 있는 PC에서 `rclone authorize "drive"`로 받은 토큰을 붙여 넣는다. 확인은 `sudo rclone lsd gdrive:`.
@@ -238,7 +238,7 @@ SSH 터널(관리) ──────┴→ 127.0.0.1:8080 → ml-nginx 172.31.2
 
 판을 되돌려도 DB 스키마는 되돌아가지 않는다. Flyway는 앞으로만 가고, MySQL은 DDL을 트랜잭션으로 묶지 않는다.
 
-- 새 마이그레이션은 이전 판이 그대로 돌 수 있게 쓴다. 열·표의 이름 변경이나 삭제는 세 번에 나눠 배포한다: ① 새 열(표)을 추가하고 코드가 둘 다 읽고 쓰게 한다 → ② 코드를 새 것으로 전환한다 → ③ 다음 배포에서 옛 것을 지운다. `V3__song_artist.sql`의 `CHANGE COLUMN`과 데이터 `UPDATE`는 출시 전이라 한 번에 했다. 출시 뒤에는 이렇게 하지 않는다.
+- 새 마이그레이션은 이전 판이 그대로 돌 수 있게 쓴다. 열·표의 이름 변경이나 삭제는 세 번에 나눠 배포한다: ① 새 열(표)을 추가하고 코드가 둘 다 읽고 쓰게 한다 → ② 코드를 새 것으로 전환한다 → ③ 다음 배포에서 옛 것을 지운다. `V3__song_artist.sql`의 `CHANGE COLUMN`과 데이터 `UPDATE`, `V9__drop_letter_review_hold.sql`의 `DROP COLUMN`은 출시 전이라 한 번에 했다. 출시 뒤에는 이렇게 하지 않는다.
 - 한 파일에는 되도록 DDL 하나만 둔다. 중간에 실패하면 앞 문장만 남기 때문이다.
 
 마이그레이션이 실패했을 때(배포 출력에 `DEPLOY FAILED`, `sudo docker logs --tail 100 ml-app-<새 슬롯>`에 `Migration ... failed`나 `Detected failed migration`. 멈춘 컨테이너의 출력은 그 슬롯을 다시 만들 때까지 남고, 같은 줄이 `/var/log/musicletter/app.log`에도 있다):
@@ -286,6 +286,7 @@ Windows PC 에 rclone·age 가 없으면 Drive 웹에서 `ml-<날짜>.sql.gz.age
 
 메트릭·로그는 서버의 Grafana Alloy(`deploy/alloy/config.alloy`)가 모아 Grafana Cloud(무료 플랜)로 보낸다. 서버에 Prometheus·Loki·Grafana 를 띄우지 않는 이유는 메모리(앱 1G + MySQL + Redis)와, 서버가 통째로 꺼진 것을 바깥에서 봐야 하기 때문이다(아래 "수집 끊김"). 보내는 곳은 `/etc/alloy/secrets.env` 의 주소·키뿐이라 다른 Prometheus·Loki 로 바꿔도 설정은 그대로다.
 
+- 로그 파일은 90일(관리자 열람 기록은 1년) 둔다. 압축한 파일의 합이 `app` 2GB, `access` 3GB 를 넘으면 오래된 날짜부터 지운다(`logback-spring.xml`). `admin.log`는 크기 상한이 없다. 해시가 붙은 정적 파일(`/assets/**`) 요청은 접속 로그에 남기지 않는다.
 - 모으는 것: 두 슬롯의 `/actuator/prometheus`(127.0.0.1:9083·9084, 15초, 라벨 `slot=blue|green`), 서버 CPU·메모리·디스크·부하·네트워크, `/var/log/musicletter/{app,access,admin}.log`(앱 컨테이너가 호스트 폴더에 그대로 쓴다), 저널(alloy. 앱·nginx 컨테이너의 출력은 서버의 `sudo docker logs`에 있다). 쉬는 슬롯의 `up=0` 은 정상이고 대시보드·경보는 두 슬롯을 합쳐(max/sum) 본다.
 - 컨테이너의 콘솔 출력은 저널이 아니라 Docker 로그(json-file, 10MB×3)에 남고 Alloy 는 모으지 않는다. 앱의 줄은 app.log 와 같고, JVM 기동 실패·메모리 부족 메시지처럼 로그 파일 밖의 출력은 `sudo docker logs ml-app-<슬롯>`, ml-nginx 오류 로그는 `sudo docker logs ml-nginx`에서 본다.
 - 로그 라벨은 `file`, `level`(app.log), `method`·`status`(access.log), `unit`·`level`(저널)뿐이다. uri·요청 ID 는 줄 안에서 `|= "..."` 로 찾는다. IP 원값은 애초에 파일에 없다.

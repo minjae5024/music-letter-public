@@ -25,14 +25,13 @@ export default function Songs() {
   const [open, setOpen] = useState<Tile | null>(null)
   const [reporting, setReporting] = useState<Tile | null>(null)
   const [busy, setBusy] = useState(false)
-  const [reload, setReload] = useState(0)
 
   useEffect(() => {
-    if (reload === 0) setData(null)
+    setData(null)
     api<SongsPage>(`/api/boxes/${slug}/songs?page=${page}`)
       .then(setData)
       .catch((e) => setError(e instanceof ApiError ? e : new ApiError(500, 'ERROR', '')))
-  }, [slug, page, reload])
+  }, [slug, page])
 
   if (error) return <ErrorPage status={error.status} message={error.message} />
   if (!data) return <div className="wrap"><Spinner /></div>
@@ -58,8 +57,6 @@ export default function Songs() {
       toast(r.notice)
       setReporting(null)
       setOpen(null)
-      // 공개가 자동으로 멈췄으면 목록에서 빠진다.
-      setReload((n) => n + 1)
     } catch (e) {
       toast(e instanceof ApiError ? e.message : '신고하지 못했어요.', 'err')
     } finally {

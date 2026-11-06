@@ -46,10 +46,9 @@ import org.springframework.web.bind.annotation.RestController;
 public class PublicApiController {
 
     static final String NOTIFY_DONE = "주인이 편지를 열면 한 번만 알려 드리고, 메일 주소는 바로 지워요.";
-    static final String REPORT_DONE = "24시간 안에 확인할게요. 알림용 이메일을 인증해 두셨다면 처리 결과를 그 주소로 알려 드려요.";
+    static final String REPORT_DONE = "신고를 접수했어요. 운영자가 확인할게요. 알림용 이메일을 인증해 두셨다면 처리 결과를 그 주소로 알려 드려요.";
     /** 메일이 꺼져 있을 때(ML_MAIL_MODE=disabled): 결과 메일을 약속하지 않는다. */
-    static final String REPORT_DONE_NO_MAIL = "24시간 안에 확인할게요.";
-    static final String REPORT_HELD = "24시간 안에 확인할게요. 확인이 끝날 때까지 이 편지는 공개 목록에서 내려 두었어요.";
+    static final String REPORT_DONE_NO_MAIL = "신고를 접수했어요. 운영자가 확인할게요.";
     /**
      * 한 IP(IPv6 는 /64)가 1분에 보내기 화면을 열 수 있는 횟수와, 그중 방문 지표로 남기는 횟수.
      * 쓰기(Redis 키·event_log)는 지표 한도가 막으므로, 화면 한도는 통신사 NAT·학교망 뒤의 실제 사용자를 막지 않을 만큼
@@ -174,11 +173,7 @@ public class PublicApiController {
     /** 공개된 편지 신고(편지 주소 또는 공개 ID). 로그인한 회원만(SecurityConfig). */
     @PostMapping("/api/report")
     public Dtos.Notice report(@RequestBody Dtos.ReportRequest body, @AuthenticationPrincipal MemberPrincipal me) {
-        ReportService.PublicReport result = reports.reportByPublic(me.memberId(), body.letterRef(),
-                parseReason(body.reason()), body.detail());
-        if (result.held()) {
-            return new Dtos.Notice(REPORT_HELD);
-        }
+        reports.reportByPublic(me.memberId(), body.letterRef(), parseReason(body.reason()), body.detail());
         return new Dtos.Notice(props.mail().disabled() ? REPORT_DONE_NO_MAIL : REPORT_DONE);
     }
 

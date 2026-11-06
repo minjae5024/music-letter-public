@@ -35,9 +35,6 @@ export default function LetterDetail() {
   const rows: [string, React.ReactNode][] = [
     ['상태', d.status],
     ...(d.adminBlockUntil ? ([['임시조치 만료', d.adminBlockUntil]] as [string, React.ReactNode][]) : []),
-    ...(d.reviewHoldAt
-      ? ([['검토 중', `${d.reviewHoldAt}에 공개 자동 취소 · 조치하거나 남은 신고를 모두 기각하면 풀려요`]] as [string, React.ReactNode][])
-      : []),
     [
       '박스',
       d.box ? (

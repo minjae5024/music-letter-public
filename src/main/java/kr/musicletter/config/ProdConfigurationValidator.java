@@ -95,7 +95,7 @@ public class ProdConfigurationValidator implements InitializingBean {
         if (!p.security().secureCookies()) {
             out.add("운영에서는 Secure 쿠키를 꺼 둘 수 없어요(ML_SECURE_COOKIES=true).");
         }
-        // 신고 접수·장애·배치 실패 알림이 모두 디스코드로만 간다. 없으면 "24시간 안에 확인" 약속을 지킬 수 없다.
+        // 신고 접수·장애·배치 실패 알림이 모두 디스코드로만 간다. 없으면 운영자가 신고가 들어온 것을 알 수 없다.
         if (!StringUtils.hasText(p.discord().webhookUrl()) || !p.discord().webhookUrl().strip().startsWith("https://")) {
             out.add("ML_DISCORD_WEBHOOK_URL(신고·장애 알림을 받을 디스코드 웹훅, https://...)이 없어요.");
         }

@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 보내기 화면의 유튜브 검색·링크 확인(JSON). 보내기 화면이 준 토큰(YoutubeAccess)과 같은 발신자 쿠키가 있어야 하고, IP당 분당 20회.
+ * 쿼터를 쓰는 검색은 IP당 하루 한도도 따로 있다(YoutubeCatalog).
  */
 @RestController
 @RequestMapping("/api/yt")
@@ -54,9 +55,9 @@ public class YoutubeApiController {
     public Map<String, Object> search(@RequestParam("q") String q, @RequestParam(value = "t", required = false) String token,
                                       HttpServletRequest request) {
         access.require(request, token);
-        limit(request);
+        String ipHash = limit(request);
         String actor = senders.resolve(request).map(SenderIdentityService.Sender::tokenHash).orElse(null);
-        YoutubeCatalog.SearchResult result = catalog.search(q, actor);
+        YoutubeCatalog.SearchResult result = catalog.search(q, actor, ipHash);
         Map<String, Object> body = new LinkedHashMap<>();
         if ("unavailable".equals(result.status())) {
             body.put("status", "unavailable");
@@ -85,13 +86,15 @@ public class YoutubeApiController {
         }
     }
 
-    private void limit(HttpServletRequest request) {
+    /** IP 분당 한도를 세고 그 IP 의 해시를 돌려준다. */
+    private String limit(HttpServletRequest request) {
         String ipHash = hashing.ip(ClientIp.resolve(request));
         int perMinute = rateLimiter.limits().ipSearchPerMin();
         if (!rateLimiter.tryAcquirePerMinute("ip-search", ipHash, perMinute, clock.instant())) {
             throw new RateLimitedException(RateLimiter.Rule.IP_SEARCH_PER_MINUTE.name(),
                     RateLimiter.Rule.IP_SEARCH_PER_MINUTE.message(perMinute));
         }
+        return ipHash;
     }
 
     static Map<String, Object> item(VideoInfo v) {

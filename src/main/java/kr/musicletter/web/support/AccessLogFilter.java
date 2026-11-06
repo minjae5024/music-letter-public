@@ -75,8 +75,8 @@ public class AccessLogFilter extends OncePerRequestFilter {
                 || uri.startsWith("/cards/") || uri.startsWith("/api/n/");
     }
 
-    private static boolean quiet(String uri) {
-        return uri.equals("/healthz") || uri.startsWith("/css/") || uri.startsWith("/js/") || uri.startsWith("/fonts/")
+    static boolean quiet(String uri) {
+        return uri.equals("/healthz") || uri.startsWith("/assets/") || uri.startsWith("/css/") || uri.startsWith("/js/") || uri.startsWith("/fonts/")
                 || uri.startsWith("/img/") || uri.equals("/favicon.svg") || uri.equals("/favicon.ico");
     }
 }

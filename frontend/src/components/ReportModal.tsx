@@ -47,8 +47,8 @@ export default function ReportModal({ open, onClose, reasons, mode, canBlock, bu
           <h2>신고하기</h2>
           <p className="lead">
             {mode === 'public'
-              ? '24시간 안에 확인해요. 개인정보·성적인 내용이거나 여러 명이 신고한 편지는 확인할 때까지 공개 목록에서 내려요.'
-              : '신고한 편지는 바로 숨겨지고, 24시간 안에 확인해요.'}
+              ? '운영자가 확인하고 공개를 유지할지 내릴지 정해요.'
+              : '신고한 편지는 바로 숨겨지고, 운영자가 확인해요.'}
           </p>
         </div>
         <label className="field">

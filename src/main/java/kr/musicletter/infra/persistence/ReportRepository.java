@@ -30,8 +30,6 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
 
     boolean existsByLetterIdAndReporterType(Long letterId, ReporterType reporterType);
 
-    long countByLetterIdAndStatus(Long letterId, ReportStatus status);
-
     /** 30일 규칙: 신고에 복사해 둔 유튜브 영상 ID는 cutoff 전에 접수한 신고부터 지운다(신고 기록 자체는 1년 둔다). */
     @Modifying
     @Query("update Report r set r.videoId = null where r.videoId is not null and r.createdAt < :cutoff")

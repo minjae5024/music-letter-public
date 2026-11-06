@@ -269,7 +269,7 @@ class LifecycleIntegrationTest extends IntegrationTest {
         Letter letter = fixtures.letter(fixtures.send(box, "a", "dQw4w9WgXcQ", "공개된 편지").letterPublicId());
         inbox.publish(owner.getId(), letter.getId());
         Report report = reports.reportByPublic(fixtures.member("reporter").getId(), letter.getPublicId(),
-                ReportReason.PRIVACY, null).report();
+                ReportReason.PRIVACY, null);
 
         reports.resolve(report.getId(), ReportAction.TEMP_BLOCK, null);
 
@@ -295,7 +295,7 @@ class LifecycleIntegrationTest extends IntegrationTest {
         cards.publicLetterCard(letter.getPublicId(), CardService.LetterFormat.OG);
         assertThat(cardFiles(letter.getPublicId())).isEqualTo(1);
         Report report = reports.reportByPublic(fixtures.member("reporter").getId(), letter.getPublicId(),
-                ReportReason.HARASSMENT, null).report();
+                ReportReason.HARASSMENT, null);
         reports.resolve(report.getId(), ReportAction.TEMP_BLOCK, null);
         // 가리면 카드 파일도 바로 지운다.
         assertThat(cardFiles(letter.getPublicId())).isZero();
@@ -392,7 +392,7 @@ class LifecycleIntegrationTest extends IntegrationTest {
                 .isInstanceOf(UserFacingException.class).hasMessageContaining("공개된 편지만");
 
         inbox.publish(owner.getId(), fixtures.letter(sent.letterPublicId()).getId());
-        Report report = reports.reportByPublic(reporter, url, ReportReason.SPAM, "광고 같아요").report();
+        Report report = reports.reportByPublic(reporter, url, ReportReason.SPAM, "광고 같아요");
         assertThat(fixtures.letter(sent.letterPublicId()).getStatus()).isEqualTo(LetterStatus.PUBLISHED);
 
         reports.resolve(report.getId(), ReportAction.HIDE, null);

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- 접속 로그에는 IP 원값·쿠키·메시지 본문을 쓰지 않는다. 운영은 90일 보관.
-     관리자 열람 기록(ADMIN, AdminAuditFilter)은 admin.log 에 따로 1년(365일) 보관한다. -->
+     디스크가 차지 않게 압축한 파일의 합에 상한을 둔다(app 2GB, access 3GB). 넘으면 오래된 날짜부터 90일 전이라도 지운다.
+     관리자 열람 기록(ADMIN, AdminAuditFilter)은 admin.log 에 따로 1년(365일) 보관한다. 관리 터널로만 쌓이고
+     1년 보관을 약속했으므로 크기 상한을 두지 않는다. -->
 <configuration>
     <property name="PATTERN" value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{reqId:-}] %logger{36} - %msg%n"/>
 
@@ -18,6 +20,7 @@
             <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
                 <fileNamePattern>${LOG_DIR}/app.%d{yyyy-MM-dd}.log.gz</fileNamePattern>
                 <maxHistory>90</maxHistory>
+                <totalSizeCap>2GB</totalSizeCap>
             </rollingPolicy>
             <encoder>
                 <pattern>${PATTERN}</pattern>
@@ -29,6 +32,7 @@
             <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
                 <fileNamePattern>${LOG_DIR}/access.%d{yyyy-MM-dd}.log.gz</fileNamePattern>
                 <maxHistory>90</maxHistory>
+                <totalSizeCap>3GB</totalSizeCap>
             </rollingPolicy>
             <encoder>
                 <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %msg%n</pattern>

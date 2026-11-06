@@ -41,7 +41,8 @@ public record MusicLetterProperties(
             String apiKey,
             @DefaultValue("https://www.googleapis.com/youtube/v3") String apiBaseUrl,
             @DefaultValue("95") int searchDailyLimit,
-            @DefaultValue("9000") int unitsDailyLimit) {
+            @DefaultValue("9000") int unitsDailyLimit,
+            @DefaultValue("15") int ipSearchDailyLimit) {
 
         public boolean useFake() {
             return "fake".equalsIgnoreCase(mode) || ("auto".equalsIgnoreCase(mode) && !StringUtils.hasText(apiKey));

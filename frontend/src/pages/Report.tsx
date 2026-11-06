@@ -60,8 +60,7 @@ export default function Report() {
       <section>
         <h1 style={{ marginTop: 6 }}>신고하기</h1>
         <p className="muted" style={{ marginTop: 6 }}>
-          공개된 편지를 신고하는 곳이에요. {mailOff ? '24시간 안에 확인해요.' : '24시간 안에 확인하고, 알림용 이메일을 인증해 두셨다면 결과를 그 주소로 알려 드려요.'}{' '}
-          개인정보·성적인 내용이거나 여러 명이 신고한 편지는 확인할 때까지 공개 목록에서 내려요.
+          공개된 편지를 신고하는 곳이에요. 운영자가 확인하고 공개를 유지할지 내릴지 정해요.{mailOff ? '' : ' 알림용 이메일을 인증해 두셨다면 결과를 그 주소로 알려 드려요.'}
         </p>
       </section>
       {!session?.me ? (

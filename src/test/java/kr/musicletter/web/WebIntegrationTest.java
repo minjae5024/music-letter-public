@@ -364,11 +364,14 @@ class WebIntegrationTest extends IntegrationTest {
         mvc.perform(get("/api/boxes/" + box.getSlug())).andExpect(jsonPath("$.showSongs").value(true));
         mvc.perform(get("/cards/letter/" + sent.letterPublicId() + ".png"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Content-Type", "image/png"));
-        mvc.perform(get("/cards/letter/" + sent.letterPublicId() + "/story.png")).andExpect(status().isOk());
+                .andExpect(header().string("Content-Type", "image/png"))
+                .andExpect(header().string("Cache-Control", containsString("max-age=60")));
+        mvc.perform(get("/cards/letter/" + sent.letterPublicId() + "/story.png")).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("max-age=60")));
         // 공개 카드는 검색엔진 색인에서 뺀다(썸네일이 든 이미지를 오래 보관하지 않게).
         mvc.perform(get("/cards/box/" + box.getSlug() + ".png")).andExpect(status().isOk())
-                .andExpect(header().string("X-Robots-Tag", "noindex, noimageindex"));
+                .andExpect(header().string("X-Robots-Tag", "noindex, noimageindex"))
+                .andExpect(header().string("Cache-Control", containsString("max-age=600")));
         mvc.perform(get("/cards/site.png")).andExpect(status().isOk());
         mvc.perform(get("/me/letters/" + letterId + "/story.png").with(authentication(fixtures.auth(owner))))
                 .andExpect(status().isOk());
@@ -386,7 +389,7 @@ class WebIntegrationTest extends IntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"letterRef\":\"" + sent.letterPublicId() + "\",\"reason\":\"SPAM\",\"detail\":\"\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.notice").value(containsString("24시간 안에")));
+                .andExpect(jsonPath("$.notice").value(containsString("운영자가 확인")));
         assertThat(count("SELECT COUNT(*) FROM report")).isEqualTo(1);
     }
 

@@ -63,8 +63,7 @@ public class LetterViews {
                 l.getStatus().name(),
                 owner && l.getReadAt() == null,
                 owner && l.getSenderTokenHash() != null,
-                owner ? null : "/b/" + slug + "/l/" + l.getPublicId(),
-                owner && l.isUnderReview());
+                owner ? null : "/b/" + slug + "/l/" + l.getPublicId());
     }
 
     public List<Dtos.Reason> reasons() {
@@ -152,9 +151,6 @@ public class LetterViews {
             sb.append(" · 공개 중");
         } else if (l.getStatus() == LetterStatus.HIDDEN) {
             sb.append(" · 숨김");
-        }
-        if (l.isUnderReview()) {
-            sb.append(" · 검토 중");
         }
         return sb.toString();
     }

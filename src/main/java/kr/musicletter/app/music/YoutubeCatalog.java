@@ -33,7 +33,7 @@ import tools.jackson.core.type.TypeReference;
 /**
  * 유튜브 검색·영상 확인 + 캐시 + 쿼터 게이트.
  * <ul>
- *   <li>검색: 캐시(7일) → 당일 비활성 플래그 → 자체 한도(기본 95회) → search.list → videos.list로 임베드·연령·라이브 걸러냄</li>
+ *   <li>검색: 캐시(7일) → 당일 비활성 플래그 → IP별 한도(기본 15회) → 자체 한도(기본 95회) → search.list → videos.list로 임베드·연령·라이브 걸러냄</li>
  *   <li>영상 확인: 캐시 → videos.list(유닛 예산 안). 유닛이 없거나 API 가 실패하면 확인하지 않고 직접 적기로 안내한다</li>
  * </ul>
  * oEmbed 같은 문서에 없는 경로로 대신 확인하지 않는다(YouTube API 정책 III.D.7, 쿼터 확장 감사). videos.list 로 받은 값에는
@@ -96,7 +96,7 @@ public class YoutubeCatalog {
         return s.length() > 80 ? s.substring(0, 80) : s;
     }
 
-    public SearchResult search(String rawQuery, String actorHash) {
+    public SearchResult search(String rawQuery, String actorHash, String ipHash) {
         String q = normalizeQuery(rawQuery);
         if (q.codePointCount(0, q.length()) < 2) {
             throw Exceptions.badRequest("QUERY_TOO_SHORT", "두 글자 이상 입력해 주세요.");
@@ -111,6 +111,12 @@ public class YoutubeCatalog {
         Instant now = clock.instant();
         if (quota.searchDisabled(now)) {
             return unavailable(now, actorHash);
+        }
+        // IP 하나가 하루 검색 쿼터를 다 쓰지 못하게 한다. 이 IP 의 검색만 막고 다른 사람의 검색은 그대로 둔다.
+        if (quota.incrementIpSearch(ipHash, now) > props.ipSearchDailyLimit()) {
+            metrics.search("ip_limited");
+            events.record(EventType.SEARCH, null, null, actorHash, Map.of("result", "ip_limited"));
+            return SearchResult.unavailable();
         }
         long used = quota.incrementSearch(now);
         int limit = props.searchDailyLimit();
