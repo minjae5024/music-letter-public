@@ -13,8 +13,8 @@ import java.time.Instant;
 @Table(name = "member_terms")
 public class MemberTerms {
 
-    public static final String TERMS_VERSION = "2026-10-05";
-    public static final String PRIVACY_VERSION = "2026-10-05";
+    public static final String TERMS_VERSION = "2026-11-08";
+    public static final String PRIVACY_VERSION = "2026-11-08";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
