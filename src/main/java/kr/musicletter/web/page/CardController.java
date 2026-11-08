@@ -61,6 +61,6 @@ public class CardController {
         if (download && filename != null) {
             b = b.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"");
         }
-        return b.body(CardBody.open(card));
+        return CardBody.respond(b, card);
     }
 }

@@ -16,6 +16,7 @@ import kr.musicletter.app.box.InboxService;
 import kr.musicletter.app.common.Exceptions;
 import kr.musicletter.app.common.Exceptions.RateLimitedException;
 import kr.musicletter.app.common.Exceptions.UserFacingException;
+import kr.musicletter.app.letter.SendLetterService;
 import kr.musicletter.app.letter.SendLetterService.SendOutcome;
 import kr.musicletter.app.report.ModerationService;
 import kr.musicletter.domain.Letter;
@@ -26,10 +27,14 @@ import kr.musicletter.domain.MusicBox;
 import kr.musicletter.domain.SenderBlock;
 import kr.musicletter.infra.persistence.MusicBoxRepository;
 import kr.musicletter.infra.persistence.SenderBlockRepository;
+import kr.musicletter.infra.redis.RateLimiter;
 import kr.musicletter.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 
 class SendLetterIntegrationTest extends IntegrationTest {
@@ -51,6 +56,9 @@ class SendLetterIntegrationTest extends IntegrationTest {
 
     @Autowired
     TransactionTemplate tx;
+
+    @Autowired
+    SendLetterService sendService;
 
     @Test
     void 보내면_순번이_붙고_발신자는_해시로만_남는다() {
@@ -386,6 +394,68 @@ class SendLetterIntegrationTest extends IntegrationTest {
         assertThat(next.seq()).isEqualTo(first.seq() + 1);
         assertThat(count("SELECT COUNT(*) FROM letter")).isZero();
         assertThat(count("SELECT COUNT(*) FROM event_log WHERE type = 'BLOCKED_DROP'")).isEqualTo(2);
+    }
+
+    /** 회귀: 유령 결과를 제출 키만으로 찾아, 차단이 풀린 뒤나 다른 박스로 같은 키를 보내도 저장 없이 '보냈다'로 끝났다. */
+    @Test
+    void 차단이_풀렸거나_다른_박스면_기억해_둔_유령_결과를_돌려주지_않는다() {
+        Member owner = fixtures.member("owner-1");
+        MusicBox box = fixtures.box(owner, "박스");
+        MusicBox other = fixtures.box(fixtures.member("owner-2"), "다른 박스");
+        SenderBlock block = blocks.save(new SenderBlock(owner.getId(), fixtures.tokenHash("troll"), clock.instant()));
+        String cooldown = "ml:rl:tok:" + fixtures.tokenHash("troll") + ":cd";
+        String toOther = UUID.randomUUID().toString();
+        String afterUnblock = UUID.randomUUID().toString();
+
+        SendOutcome ghost = fixtures.send(box, "troll", "10.0.5.1", "dQw4w9WgXcQ", "또 왔지롱", toOther);
+        redis.delete(cooldown);
+        // 같은 제출 키를 차단하지 않은 다른 박스로: 그 박스에 저장된다.
+        SendOutcome elsewhere = fixtures.send(other, "troll", "10.0.5.1", "dQw4w9WgXcQ", "또 왔지롱", toOther);
+        assertThat(elsewhere.letterPublicId()).isNotEqualTo(ghost.letterPublicId());
+        assertThat(count("SELECT COUNT(*) FROM letter WHERE box_id = ?", other.getId())).isEqualTo(1);
+
+        redis.delete(cooldown);
+        SendOutcome ghost2 = fixtures.send(box, "troll", "10.0.5.1", "dQw4w9WgXcQ", "다시 왔지롱", afterUnblock);
+        redis.delete(cooldown);
+        blocks.delete(block);
+        // 차단이 풀린 뒤 같은 보내기를 다시 보내면 처음 보내기처럼 저장한다.
+        SendOutcome saved = fixtures.send(box, "troll", "10.0.5.1", "dQw4w9WgXcQ", "다시 왔지롱", afterUnblock);
+        assertThat(saved.letterPublicId()).isNotEqualTo(ghost2.letterPublicId());
+        assertThat(count("SELECT COUNT(*) FROM letter WHERE box_id = ?", box.getId())).isEqualTo(1);
+    }
+
+    /**
+     * 회귀: 앞선 같은 보내기가 쿨다운을 잡고 있다고 보고 제한·봇 확인을 건너뛴 재전송이, 그 요청이 실패해 자리를 놓으면
+     * 확인 없이 새로 저장됐다.
+     */
+    @Test
+    void 앞선_같은_보내기가_실패해_자리를_놓으면_재전송은_저장하지_않고_다시_보내게_한다() {
+        MusicBox box = fixtures.box(fixtures.member("owner-1"), "박스");
+        String key = UUID.randomUUID().toString();
+        String cooldown = "ml:rl:tok:" + fixtures.tokenHash("retry") + ":cd";
+        // 앞선 요청이 자리를 잡고 저장하는 중이다.
+        redis.opsForValue().set(cooldown, key, Duration.ofSeconds(10));
+        SendLetterService service = AopTestUtils.getUltimateTargetObject(sendService);
+        RateLimiter real = (RateLimiter) ReflectionTestUtils.getField(service, "rateLimiter");
+        RateLimiter spy = Mockito.spy(real);
+        // 3단계가 "이 보내기 자신의 자리"로 본 바로 뒤에 앞선 요청이 실패해 자리를 놓는다.
+        Mockito.doAnswer(inv -> {
+            Object held = inv.callRealMethod();
+            redis.delete(cooldown);
+            return held;
+        }).when(spy).cooldownHeldBy(Mockito.anyString(), Mockito.anyString());
+        ReflectionTestUtils.setField(service, "rateLimiter", spy);
+        try {
+            assertThatThrownBy(() -> fixtures.send(box, "retry", "10.0.6.1", "dQw4w9WgXcQ", "재시도", key))
+                    .isInstanceOfSatisfying(UserFacingException.class,
+                            e -> assertThat(e.status()).isEqualTo(HttpStatus.CONFLICT));
+        } finally {
+            ReflectionTestUtils.setField(service, "rateLimiter", real);
+        }
+        assertThat(count("SELECT COUNT(*) FROM letter")).isZero();
+        // 잡았던 자리는 돌려줘서, 다음 보내기는 3단계부터 다시 거쳐 저장된다.
+        assertThat(redis.hasKey(cooldown)).isFalse();
+        assertThat(fixtures.send(box, "retry", "10.0.6.1", "dQw4w9WgXcQ", "재시도", key).seq()).isEqualTo(1);
     }
 
     @Test

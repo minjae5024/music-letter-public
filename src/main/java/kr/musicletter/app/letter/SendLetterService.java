@@ -143,10 +143,13 @@ public class SendLetterService {
         requireReceiving(box);
         Instant now = clock.instant();
         // 차단된 발신자가 같은 보내기를 다시 보냈다(저장하지 않아 위에서 찾지 못한다). 처음과 같은 결과를 돌려준다.
-        Optional<GhostSend> earlierGhost = ghostOf(cmd.submitKey());
+        // 같은 발신자·박스이고 아직 차단 중일 때만이다(차단이 풀렸으면 처음 보내기처럼 저장한다).
+        Optional<GhostSend> earlierGhost = ghostOf(cmd.submitKey(), box, cmd)
+                .filter(g -> blockScope(box, cmd, now).isPresent());
 
         // 3. 발신 제한과 봇 확인(같은 보내기를 다시 보낸 것이면 위의 멱등 키처럼 건너뛴다)
-        RateLimiter.Rule liftable = earlierGhost.isEmpty() ? checkLimits(cmd, box, now) : null;
+        LimitPass pass = earlierGhost.isEmpty() ? checkLimits(cmd, box, now) : LimitPass.SKIPPED;
+        RateLimiter.Rule liftable = pass.liftable();
 
         // 4. 메시지·별명 필터
         MessagePolicy.Result check = messagePolicy.check(cmd.message(), cmd.nickname(), cmd.showNickname());
@@ -189,6 +192,12 @@ public class SendLetterService {
         }
         if (reservation.rule().isPresent()) {
             throw rateLimited(reservation.rule().get(), box, cmd);
+        }
+        if (pass.ownResend()) {
+            // 3에서는 앞선 같은 보내기가 쿨다운을 잡고 있어 봇 확인을 건너뛰었는데, 그 요청이 그사이 실패해 자리를 놓았다.
+            // 확인 없이 새로 저장하지 않고 놓은 자리를 돌려준 뒤 다시 보내게 한다(다음 요청은 3을 처음부터 거친다).
+            rateLimiter.releaseSend(cmd.senderTokenHash(), cmd.ipHash(), box.getId(), now, cmd.submitKey());
+            throw new Exceptions.UserFacingException(HttpStatus.CONFLICT, "SEND_IN_PROGRESS", SENDING_MESSAGE);
         }
 
         // 여기부터 실패하면(예외) 6에서 센 것을 되돌린다. 유령 성공과 저장 성공만 센 것을 남긴다.
@@ -236,8 +245,17 @@ public class SendLetterService {
         }
     }
 
-    /** 3단계. 걸리면 던지고, 봇 확인을 통과해 풀어 준 IP 제한이 있으면 그 규칙을 돌려준다(없으면 null). */
-    private RateLimiter.Rule checkLimits(SendCommand cmd, MusicBox box, Instant now) {
+    /**
+     * 3단계 결과. liftable 은 봇 확인을 통과해 풀어 준 IP 제한(없으면 null). ownResend 면 이 보내기 자신의 앞선 요청이
+     * 쿨다운을 잡고 있어 제한·봇 확인을 건너뛰었다(6단계에서 그 결과를 기다리고, 그사이 자리가 비었으면 다시 보내게 한다).
+     */
+    private record LimitPass(RateLimiter.Rule liftable, boolean ownResend) {
+
+        static final LimitPass SKIPPED = new LimitPass(null, false);
+    }
+
+    /** 3단계. 걸리면 던진다. */
+    private LimitPass checkLimits(SendCommand cmd, MusicBox box, Instant now) {
         boolean challengeOn = turnstile.enabled();
         RateLimiter.SendCheck limitCheck = rateLimiter.inspectSend(cmd.senderTokenHash(), cmd.ipHash(), box.getId(),
                 now, challengeOn);
@@ -247,7 +265,7 @@ public class SendLetterService {
             if (limited.get() == RateLimiter.Rule.SENDER_COOLDOWN
                     && rateLimiter.cooldownHeldBy(cmd.senderTokenHash(), cmd.submitKey())) {
                 // 쿨다운을 잡은 것이 이 보내기 자신이다(다시 보내기). 6단계에서 앞선 요청의 결과를 기다린다.
-                return null;
+                return new LimitPass(null, true);
             }
             throw rateLimited(limited.get(), box, cmd);
         }
@@ -255,7 +273,7 @@ public class SendLetterService {
                 || !rateLimiter.humanPassed(cmd.senderTokenHash()))) {
             requireHuman(cmd, box, liftable);
         }
-        return liftable;
+        return new LimitPass(liftable, false);
     }
 
     /** 주인 차단이면 "owner", 관리자 차단이면 "admin". */
@@ -282,7 +300,7 @@ public class SendLetterService {
             if (saved.isPresent()) {
                 return outcomeOf(saved.get());
             }
-            Optional<GhostSend> ghost = ghostOf(cmd.submitKey());
+            Optional<GhostSend> ghost = ghostOf(cmd.submitKey(), box, cmd);
             if (ghost.isPresent()) {
                 return ghostOutcome(box, ghost.get(), cmd, source, video, song, check, now);
             }
@@ -300,14 +318,22 @@ public class SendLetterService {
     private record GhostSend(String publicId, int seq) {
     }
 
-    private Optional<GhostSend> ghostOf(String submitKey) {
+    /**
+     * 이 제출 키로 기억해 둔 유령 결과. 그 결과를 받은 발신자가 같은 박스에 다시 보낸 것일 때만 돌려준다
+     * (값: 공개 ID:순번:박스 ID:발신자 해시). 제출 키만 같고 다른 박스·발신자면 없는 것으로 본다.
+     */
+    private Optional<GhostSend> ghostOf(String submitKey, MusicBox box, SendCommand cmd) {
         try {
             String v = counters.getString(GHOST_KEY + submitKey);
             if (v == null) {
                 return Optional.empty();
             }
-            int colon = v.lastIndexOf(':');
-            return Optional.of(new GhostSend(v.substring(0, colon), Integer.parseInt(v.substring(colon + 1))));
+            String[] parts = v.split(":", 4);
+            if (parts.length != 4 || !parts[2].equals(String.valueOf(box.getId()))
+                    || !parts[3].equals(cmd.senderTokenHash())) {
+                return Optional.empty();
+            }
+            return Optional.of(new GhostSend(parts[0], Integer.parseInt(parts[1])));
         } catch (RuntimeException e) {
             return Optional.empty();
         }
@@ -325,7 +351,8 @@ public class SendLetterService {
             int seq = last == null ? ghost.seq() : Math.max(ghost.seq(), Integer.parseInt(last) + 1);
             ghost = new GhostSend(ghost.publicId(), seq);
             counters.set(seqKey, String.valueOf(seq), GHOST_SEQ_TTL);
-            counters.set(GHOST_KEY + cmd.submitKey(), ghost.publicId() + ":" + seq, GHOST_TTL);
+            counters.set(GHOST_KEY + cmd.submitKey(),
+                    ghost.publicId() + ":" + seq + ":" + box.getId() + ":" + cmd.senderTokenHash(), GHOST_TTL);
         } catch (RuntimeException e) {
             log.warn("ghost send not remembered: {}", e.getClass().getSimpleName());
         }

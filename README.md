@@ -100,7 +100,7 @@ http://localhost:5173 이 Vite 개발 서버이고 `/api` 등은 8083 으로 넘
 | `web` | 화면·API 컨트롤러, 인증(OAuth·가입 확인), 보안 헤더·관리 화면 접근·접속 로그 필터 |
 | `config` | 설정 값(`ml.*`), 보안·세션 쿠키·예약 잡·운영 기동 검사 |
 
-DB 스키마는 `src/main/resources/db/migration/` 의 V1~V9 이다. V1 은 처음 스키마이고, 새 마이그레이션은 이전 판이 그대로 돌 수 있게(하위 호환으로) 다음 번호로 쓴다(V5: 박스·편지 낙관적 잠금 버전, 받기 멈춤·정지·알림 묶음 칸, `sender_ban`, `event_log(created_at)` 인덱스, V6: 신고 검토 중 표시 `letter.review_hold_at`, V7: 카카오 연결 끊기 재시도 `kakao_unlink_retry`, V8: 공개 목록 인덱스 `ix_letter_box_status_published`, V9: 자동 공개 중지를 없애면서 V6 의 `review_hold_at` 삭제). 규칙과 실패했을 때의 복구는 아래 "DB 변경과 복구"에 있다.
+DB 스키마는 `src/main/resources/db/migration/` 의 V1~V8 이다. V1 은 처음 스키마이고, 새 마이그레이션은 이전 판이 그대로 돌 수 있게(하위 호환으로) 다음 번호로 쓴다(V5: 박스·편지 낙관적 잠금 버전, 받기 멈춤·정지·알림 묶음 칸, `sender_ban`, `event_log(created_at)` 인덱스, V6: 신고 검토 중 표시 `letter.review_hold_at`, V7: 카카오 연결 끊기 재시도 `kakao_unlink_retry`, V8: 공개 목록 인덱스 `ix_letter_box_status_published`. V6 의 `review_hold_at` 은 자동 공개 중지를 없애면서 코드가 더는 쓰지 않고, 옛 판으로 되돌릴 수 있게 다음 배포의 마이그레이션에서 지운다). 규칙과 실패했을 때의 복구는 아래 "DB 변경과 복구"에 있다.
 편지 상태를 바꾸는 코드는 박스 행 → 편지 행 순서로 잠그고(`LetterLocks`), 공개 곡 수는 원자적 UPDATE 로만 바꾼다. 보내기가 `uk_letter_box_seq` 에 걸리면 letter_count 를 가장 큰 순번에 맞추고 한 번 다시 저장한다(디스코드 경고).
 
 ## 설정
@@ -238,7 +238,7 @@ SSH 터널(관리) ──────┴→ 127.0.0.1:8080 → ml-nginx 172.31.2
 
 판을 되돌려도 DB 스키마는 되돌아가지 않는다. Flyway는 앞으로만 가고, MySQL은 DDL을 트랜잭션으로 묶지 않는다.
 
-- 새 마이그레이션은 이전 판이 그대로 돌 수 있게 쓴다. 열·표의 이름 변경이나 삭제는 세 번에 나눠 배포한다: ① 새 열(표)을 추가하고 코드가 둘 다 읽고 쓰게 한다 → ② 코드를 새 것으로 전환한다 → ③ 다음 배포에서 옛 것을 지운다. `V3__song_artist.sql`의 `CHANGE COLUMN`과 데이터 `UPDATE`, `V9__drop_letter_review_hold.sql`의 `DROP COLUMN`은 출시 전이라 한 번에 했다. 출시 뒤에는 이렇게 하지 않는다.
+- 새 마이그레이션은 이전 판이 그대로 돌 수 있게 쓴다. 열·표의 이름 변경이나 삭제는 세 번에 나눠 배포한다: ① 새 열(표)을 추가하고 코드가 둘 다 읽고 쓰게 한다 → ② 코드를 새 것으로 전환한다 → ③ 다음 배포에서 옛 것을 지운다. `V3__song_artist.sql`의 `CHANGE COLUMN`과 데이터 `UPDATE`는 출시 전이라 한 번에 했다. 열 삭제는 출시 전에도 나눈다: 같은 배포에서 지우면 슬롯을 바꾸는 동안 옛 슬롯이 실패하고 `deploy.sh rollback` 으로 돌아간 판이 그 표를 읽지 못한다(`letter.review_hold_at`). 출시 뒤에는 이렇게 하지 않는다.
 - 한 파일에는 되도록 DDL 하나만 둔다. 중간에 실패하면 앞 문장만 남기 때문이다.
 
 마이그레이션이 실패했을 때(배포 출력에 `DEPLOY FAILED`, `sudo docker logs --tail 100 ml-app-<새 슬롯>`에 `Migration ... failed`나 `Detected failed migration`. 멈춘 컨테이너의 출력은 그 슬롯을 다시 만들 때까지 남고, 같은 줄이 `/var/log/musicletter/app.log`에도 있다):

@@ -373,6 +373,16 @@ class WebIntegrationTest extends IntegrationTest {
                 .andExpect(header().string("X-Robots-Tag", "noindex, noimageindex"))
                 .andExpect(header().string("Cache-Control", containsString("max-age=600")));
         mvc.perform(get("/cards/site.png")).andExpect(status().isOk());
+        // 회귀: 한 번만 읽을 수 있는 본문을 Range 로 여러 번 읽다 500, 맞지 않는 Range 는 416 으로 열어 둔 파일을 남겼다.
+        // 카드는 Range 를 받지 않고 늘 통째로(길이와 함께) 보낸다.
+        byte[] whole = mvc.perform(get("/cards/letter/" + sent.letterPublicId() + ".png"))
+                .andReturn().getResponse().getContentAsByteArray();
+        for (String range : List.of("bytes=0-9,20-29", "bytes=999999999-")) {
+            mvc.perform(get("/cards/letter/" + sent.letterPublicId() + ".png").header("Range", range))
+                    .andExpect(status().isOk())
+                    .andExpect(header().longValue("Content-Length", whole.length))
+                    .andExpect(content().bytes(whole));
+        }
         mvc.perform(get("/me/letters/" + letterId + "/story.png").with(authentication(fixtures.auth(owner))))
                 .andExpect(status().isOk());
         // 박스 스토리(9:16)는 주인만 받는다.
