@@ -108,8 +108,10 @@ class CardCacheTest {
             assertThat(cache.getOrRender("letter-og", "01J0000000000000000000000A", "v1", CardCacheTest::tiny))
                     .isNotEmptyFile();
         } finally {
+            // 회귀: 기다리지 않고 끝내면 풀린 요청이 쓰는 카드와 @TempDir 지우기가 겹쳐 CI 에서 가끔 실패했다.
             release.countDown();
-            pool.shutdownNow();
+            pool.shutdown();
+            pool.awaitTermination(5, TimeUnit.SECONDS);
         }
     }
 
