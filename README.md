@@ -100,7 +100,7 @@ http://localhost:5173 이 Vite 개발 서버이고 `/api` 등은 8083 으로 넘
 | `web` | 화면·API 컨트롤러, 인증(OAuth·가입 확인), 보안 헤더·관리 화면 접근·접속 로그 필터 |
 | `config` | 설정 값(`ml.*`), 보안·세션 쿠키·예약 잡·운영 기동 검사 |
 
-DB 스키마는 `src/main/resources/db/migration/` 의 V1~V8 이다. V1 은 처음 스키마이고, 새 마이그레이션은 이전 판이 그대로 돌 수 있게(하위 호환으로) 다음 번호로 쓴다(V5: 박스·편지 낙관적 잠금 버전, 받기 멈춤·정지·알림 묶음 칸, `sender_ban`, `event_log(created_at)` 인덱스, V6: 신고 검토 중 표시 `letter.review_hold_at`, V7: 카카오 연결 끊기 재시도 `kakao_unlink_retry`, V8: 공개 목록 인덱스 `ix_letter_box_status_published`. V6 의 `review_hold_at` 은 자동 공개 중지를 없애면서 코드가 더는 쓰지 않고, 옛 판으로 되돌릴 수 있게 다음 배포의 마이그레이션에서 지운다). 규칙과 실패했을 때의 복구는 아래 "DB 변경과 복구"에 있다.
+DB 스키마는 `src/main/resources/db/migration/` 의 V1~V9 이다. V1 은 처음 스키마이고, 새 마이그레이션은 이전 판이 그대로 돌 수 있게(하위 호환으로) 다음 번호로 쓴다(V5: 박스·편지 낙관적 잠금 버전, 받기 멈춤·정지·알림 묶음 칸, `sender_ban`, `event_log(created_at)` 인덱스, V6: 신고 검토 중 표시 `letter.review_hold_at`, V7: 카카오 연결 끊기 재시도 `kakao_unlink_retry`, V8: 공개 목록 인덱스 `ix_letter_box_status_published`, V9: 자동 공개 중지를 없애며 쓰지 않게 된 V6 의 `review_hold_at` 삭제. 칸을 쓰지 않는 판을 먼저 배포한 뒤 다음 배포에 넣었다). 규칙과 실패했을 때의 복구는 아래 "DB 변경과 복구"에 있다.
 편지 상태를 바꾸는 코드는 박스 행 → 편지 행 순서로 잠그고(`LetterLocks`), 공개 곡 수는 원자적 UPDATE 로만 바꾼다. 보내기가 `uk_letter_box_seq` 에 걸리면 letter_count 를 가장 큰 순번에 맞추고 한 번 다시 저장한다(디스코드 경고).
 
 ## 설정
