@@ -162,7 +162,7 @@ SSH 터널(관리) ──────┴→ 127.0.0.1:8080 → ml-nginx 172.31.2
 - `cloudflared`: `config.yml` ingress 맨 위의 Music Letter 블록(`http://localhost:8080`, `cloudflared tunnel ingress validate` 뒤 재시작). `backup`: age·rclone, `/var/backups/musicletter`, root crontab(`30 3 * * *`). `observability`: Grafana Alloy(apt 키 지문 확인 → 저장소 → 패키지 → 설정 문법 검사 → `secrets.env` 드롭인 → `musicletter`·`systemd-journal` 그룹 → 서비스).
 - 세 env 파일(`/etc/musicletter.env`, `/etc/musicletter-backup.env`, `/etc/alloy/secrets.env`)은 **없을 때만 예시를 복사**하고 값은 건드리지 않는다.
 
-1. 이 PC 준비(WSL Ubuntu 권장): `pipx install ansible`(또는 `pip install ansible`), `cd deploy/ansible && ansible-galaxy collection install -r requirements.yml`(`community.docker` 포함). Windows 에서 Ansible 은 WSL 이나 Docker 안에서만 돈다. Docker 로 돌리면 컨테이너에서 서버의 Tailscale 주소에 닿아야 한다(확인하지 않았다. WSL 을 쓴다).
+1. 이 PC 준비: Windows 에서 Ansible 은 WSL 이나 Docker 안에서만 돈다. Docker Desktop 이 있으면 `deploy/ansible/run.ps1` 이 Ansible 컨테이너(이미지 `ml-ansible-ctl`, 같은 폴더의 `Dockerfile`·`requirements.yml` 로 만든다)에서 플레이북을 돌린다. 인자는 `ansible-playbook` 그대로이고(`.\deploy\ansible\run.ps1 site.yml --check --diff --ask-vault-pass -K`), vault·sudo 비밀번호는 컨테이너 안에서 묻는다. 관리 키 `~/.ssh/musicletter_admin` 과 `known_hosts` 는 읽기 전용으로 붙여 컨테이너 안에 600 으로 복사하고(inventory 의 `ansible_ssh_private_key_file: /root/.ssh/musicletter_admin`), 붙인 폴더가 누구나 쓸 수 있는 것으로 보여 Ansible 이 `ansible.cfg` 를 무시하므로 `ANSIBLE_CONFIG` 를 직접 준다. 컨테이너에서 서버의 Tailscale 주소로 SSH 가 닿고 `--syntax-check`·`--list-hosts` 가 도는 것을 확인했다(2026-11-08). WSL·Linux 에서는 `pipx install ansible` 뒤 `cd deploy/ansible && ansible-galaxy collection install -r requirements.yml`.
 2. 인벤토리: `cp inventory.example.yml inventory.yml` 뒤 서버의 Tailscale IP(또는 MagicDNS 이름)와 sudo 가 되는 본인 계정을 넣는다. 이 파일은 저장소에 올라가지 않는다.
 3. 비밀값: `cp vault.example.yml group_vars/all/vault.yml` → DB·Redis 비밀번호를 채운다(`openssl rand -base64 24`) → `ansible-vault encrypt group_vars/all/vault.yml`. 이 값이 ml-mysql·ml-redis 의 앱 사용자 `musicletter` 비밀번호가 되고, 플레이북이 같은 값을 `/etc/musicletter.env`의 `ML_DB_PASSWORD`·`ML_REDIS_PASSWORD`에 넣는다(vault 가 원본, 나머지 값은 본인이 채운다). ml-mysql 사용자 비밀번호는 처음 만들 때만 들어가므로 나중에 바꾸려면 `ml-sql.sh`로 `ALTER USER`도 한다. 고칠 때는 `ansible-vault edit`.
 4. `group_vars/all/main.yml`에서 `ml_domain`(서비스 도메인), `ml_deploy_user`(GitHub Variables 의 `DEPLOY_USER`와 같게), `ml_deploy_pubkey`(배포 키의 공개 키 한 줄)를 채운다.
@@ -171,6 +171,8 @@ SSH 터널(관리) ──────┴→ 127.0.0.1:8080 → ml-nginx 172.31.2
    ```bash
    ansible-playbook site.yml --ask-vault-pass -K
    ```
+
+   Windows 에서는 저장소 루트에서 `.\deploy\ansible\run.ps1 site.yml --ask-vault-pass -K`(먼저 `--check --diff` 로 바뀔 것만 본다).
 
 6. 서버에서 세 env 파일을 채운다: `/etc/musicletter.env`(세션 0 의 값. `ML_DB_URL`·`ML_REDIS_HOST`·`ML_REDIS_PORT`는 compose 가 덮으므로 예시 그대로 둔다. `ML_REDIS_DB`는 기본 2이고, 전환하는 서버는 지금 값을 바꾸지 않는다), `/etc/musicletter-backup.env`, `/etc/alloy/secrets.env`("관측과 경보"). 채운 뒤 `sudo systemctl restart alloy`. 앱은 첫 배포 때 뜬다.
 7. 첫 배포는 Actions `Deploy`를 수동 실행하거나 main 에 머지한다. 배포가 끝나면 "배포 뒤 확인". `sudo docker ps`에 ml-nginx·ml-mysql·ml-redis·ml-app-blue 가 보인다.
