@@ -44,3 +44,6 @@ deploy/*.draft.txt
 
 # 디자인 도구(Impeccable) 작업 결과·로컬 설정
 .impeccable/
+
+# 공식 계정 게시 도구·대기열(로컬 전용)
+홍보/
