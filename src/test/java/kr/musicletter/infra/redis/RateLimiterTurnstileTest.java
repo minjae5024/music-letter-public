@@ -100,8 +100,9 @@ class RateLimiterTurnstileTest {
         assertThat(limiter.humanPassed("other")).isFalse();
     }
 
+    /** 회귀: Redis 가 죽으면 발신 제한과 함께 봇 확인까지 꺼져(통과 기록이 있다고 봐서) 막을 것이 남지 않았다. */
     @Test
-    void Redis가_죽으면_새_토큰으로_보지_않는다() {
+    void Redis가_죽으면_제한은_건너뛰지만_봇_확인은_모두에게_요구한다() {
         RateLimiter broken = new RateLimiter(new MemoryCounters() {
             @Override
             public boolean exists(String key) {
@@ -109,7 +110,7 @@ class RateLimiterTurnstileTest {
             }
         }, new RateLimit(5, 20, 300, 10, 10, 20, 120, 10), null);
 
-        assertThat(broken.humanPassed("tok")).isTrue();
+        assertThat(broken.humanPassed("tok")).isFalse();
         assertThat(broken.inspectSend("tok", "ip", 1L, NOW, true)).isEqualTo(new SendCheck(java.util.Optional.empty(), false));
     }
 }

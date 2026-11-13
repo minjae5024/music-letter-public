@@ -143,11 +143,18 @@ public interface LetterRepository extends JpaRepository<Letter, Long> {
             + "and l.adminBlockUntil < :cutoff order by l.adminBlockUntil asc")
     List<Letter> findAdminBlocksExpiringBefore(@Param("status") LetterStatus status, @Param("cutoff") Instant cutoff);
 
-    /** 90일 지난 편지의 IP 해시·UA를 지운다(발신자 구분 해시는 차단 기능 때문에 편지와 함께 둔다). */
+    /**
+     * 발신 IP 해시·UA 가 남은, cutoff 전에 온 편지 id(afterId 다음부터 id 순서). 잠그지 않고 읽는다.
+     * 90일 지난 편지의 IP 해시·UA 는 지운다(발신자 구분 해시는 차단 기능 때문에 편지와 함께 둔다).
+     */
+    @Query("select l.id from Letter l where l.createdAt < :cutoff and l.id > :afterId "
+            + "and (l.senderIpHash is not null or l.senderUa is not null) order by l.id asc")
+    List<Long> findIdsWithSenderNetworkInfo(@Param("cutoff") Instant cutoff, @Param("afterId") long afterId,
+                                            Pageable pageable);
+
     @Modifying
-    @Query("update Letter l set l.senderIpHash = null, l.senderUa = null "
-            + "where l.createdAt < :cutoff and (l.senderIpHash is not null or l.senderUa is not null)")
-    int clearSenderNetworkInfo(@Param("cutoff") Instant cutoff);
+    @Query("update Letter l set l.senderIpHash = null, l.senderUa = null where l.id in :ids")
+    int clearSenderNetworkInfo(@Param("ids") Collection<Long> ids);
 
     /** 삭제된 지 90일 지난 행을 지운다(해시도 함께 사라진다). */
     @Modifying

@@ -130,6 +130,12 @@ class LifecycleIntegrationTest extends IntegrationTest {
     @Autowired
     TransactionTemplate tx;
 
+    @Autowired
+    kr.musicletter.infra.discord.DiscordNotifier discord;
+
+    @Autowired
+    kr.musicletter.config.MusicLetterProperties props;
+
     private static long cardFiles(String publicId) throws Exception {
         Path dir = Path.of("build", "test-cards");
         if (!Files.isDirectory(dir)) {
@@ -599,6 +605,24 @@ class LifecycleIntegrationTest extends IntegrationTest {
         assertThat(count("SELECT COUNT(*) FROM sender_ban")).isZero();
     }
 
+    /** 이미 비운 오래된 행을 매번 처음부터 훑지 않되, 정리가 오래 멈췄다 돌아와도 놓치는 행이 없어야 한다. */
+    @Test
+    void 이벤트_행위자_값은_아직_비우지_않은_가장_오래된_행부터_비우고_오래_멈췄던_날도_놓치지_않는다() {
+        Timestamp d100 = Timestamp.from(clock.instant().minus(Duration.ofDays(100)));
+        Timestamp d150 = Timestamp.from(clock.instant().minus(Duration.ofDays(150)));
+        Timestamp d200 = Timestamp.from(clock.instant().minus(Duration.ofDays(200)));
+        Timestamp d30 = Timestamp.from(clock.instant().minus(Duration.ofDays(30)));
+        jdbc.update("INSERT INTO event_log (type, actor_hash, created_at) VALUES "
+                + "('BOX_VIEW', 'a', ?), ('BOX_VIEW', NULL, ?), ('BOX_VIEW', 'b', ?), ('BOX_VIEW', 'c', ?)", d100, d150, d200, d30);
+
+        assertThat(retention.run().get("event_actors_cleared")).isEqualTo(2);
+        // 90일 안의 값은 그대로, 90일이 지난 값은 200일 전 것까지 모두 비었다.
+        assertThat(count("SELECT COUNT(*) FROM event_log WHERE actor_hash IS NOT NULL AND created_at < ?",
+                Timestamp.from(clock.instant().minus(Duration.ofDays(90))))).isZero();
+        assertThat(count("SELECT COUNT(*) FROM event_log WHERE actor_hash = 'c'")).isEqualTo(1);
+        assertThat(retention.run().get("event_actors_cleared")).isZero();
+    }
+
     @Test
     void 영상_정보는_25일이_지나면_다시_받고_사라진_영상은_정보를_지운다() {
         Member owner = fixtures.member("owner");
@@ -628,6 +652,37 @@ class LifecycleIntegrationTest extends IntegrationTest {
         assertThat(fixtures.letter(typed.getPublicId()).getSongTitle()).isEqualTo("밤편지");
         // 갱신한 편지는 다시 받지 않고, 사라진 영상만 다음 실행에서 다시 확인한다.
         assertThat(snapshots.run()).isEqualTo(1);
+    }
+
+    /** 회귀: 하루 2,000통 고정 상한을 넘친 편지는 아무 알림 없이 29일째에 영상 ID가 지워졌다. */
+    @Test
+    void 영상_정보_갱신은_유닛_몫까지만_쓰고_다_받지_못해_지워질_편지가_남으면_알린다() {
+        // 하루 유닛 한도의 1/10 까지만 쓴다(9,000 이면 900유닛 = 45,000통). 나머지는 이용자의 영상 확인 몫이다.
+        assertThat(snapshots.maxBatches()).isEqualTo(props.youtube().unitsDailyLimit() / 10);
+
+        MusicBox box = fixtures.box(fixtures.member("owner"), "박스");
+        fixtures.send(box, "a", "dQw4w9WgXcQ", "곧 지워질 영상");
+        clock.advance(Duration.ofDays(27));
+        // 오늘 유닛을 이미 다 썼다: 갱신은 받지 못하고 멈춘다.
+        String unitsKey = "ml:yt:quota:units:" + kr.musicletter.infra.redis.YoutubeQuota.pacificDate(clock.instant())
+                .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+        redis.opsForValue().set(unitsKey, String.valueOf(props.youtube().unitsDailyLimit()));
+
+        assertThat(snapshots.run()).isZero();
+        assertThat(redis.hasKey("ml:alert:yt-snapshot-backlog")).isTrue();
+    }
+
+    @Test
+    void 영상_정보_갱신을_끝까지_마친_날은_찾지_못한_영상이_남아도_알리지_않는다() {
+        MusicBox box = fixtures.box(fixtures.member("owner"), "박스");
+        Letter vanished = fixtures.letter(fixtures.send(box, "a", "dQw4w9WgXcQ", "사라진 영상").letterPublicId());
+        jdbc.update("UPDATE letter SET video_id = 'Vanished123' WHERE id = ?", vanished.getId());
+        clock.advance(Duration.ofDays(27));
+
+        snapshots.run();
+
+        // 찾지 못한 영상은 29일째에 지워지는 것이 맞다(유튜브에서 사라졌다). 넘친 것이 아니라 알리지 않는다.
+        assertThat(redis.hasKey("ml:alert:yt-snapshot-backlog")).isFalse();
     }
 
     /** 30일 규칙: 29일 안에 다시 받지 못한 영상 정보는 영상 ID까지 지우고, 신고에 복사한 영상 ID도 지운다. */
@@ -729,7 +784,7 @@ class LifecycleIntegrationTest extends IntegrationTest {
             }
         };
         SnapshotRefreshService failing = new SnapshotRefreshService(letterRepository, reportRepository, cardEvictor, broken,
-                catalog, tx, clock);
+                catalog, discord, tx, clock, props);
 
         // 예전에는 예외를 삼키고 0을 돌려줘서 잡이 성공으로 기록됐다.
         assertThatThrownBy(() -> jobRunner.run(Job.SNAPSHOT_REFRESH, failing::run))

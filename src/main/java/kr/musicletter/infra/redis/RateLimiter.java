@@ -17,7 +17,8 @@ import org.slf4j.LoggerFactory;
  * 전체 분당 제한을 시도마다 세면 필터에 걸리는 글만 몰아 보내도 모든 사람의 보내기가 막히기 때문이다.
  * 봇 확인(Turnstile)이 켜져 있으면 IP 제한은 확인을 통과한 보내기에 한해 풀 수 있다(공용 와이파이 오탐).
  * 쿠키 기준(쿨다운·발신자 하루)·박스·전체 제한은 풀지 않는다.
- * Redis가 죽으면 전송을 막지 않고 제한만 건너뛴다(로그·메트릭).
+ * Redis가 죽으면 전송을 막지 않고 제한만 건너뛴다(로그·메트릭). 다만 봇 확인은 모두에게 요구하고(humanPassed false),
+ * 긴급 정지(전체 분당 한도 0)는 Redis 없이 설정값으로 막는다.
  */
 public class RateLimiter {
 
@@ -109,6 +110,10 @@ public class RateLimiter {
      * 다른 제한으로 다시 막히지 않게 하려는 것이다.
      */
     public SendCheck inspectSend(String tokenHash, String ipHash, long boxId, Instant now, boolean ipLiftable) {
+        // 긴급 정지(ML_RL_GLOBAL_SEND_PER_MIN=0)는 설정값만으로 막는다. Redis 가 죽어도 듣게 한다.
+        if (limits.globalSendPerMin() <= 0) {
+            return new SendCheck(Optional.of(Rule.GLOBAL_PER_MINUTE), false);
+        }
         try {
             if (counters.exists(cooldownKey(tokenHash))) {
                 return new SendCheck(Optional.of(Rule.SENDER_COOLDOWN), false);
@@ -146,7 +151,10 @@ public class RateLimiter {
         }
     }
 
-    /** 이 발신자 토큰이 최근(30일) 봇 확인을 통과했는가. Redis 가 죽었으면 다른 제한처럼 건너뛴다(true). */
+    /**
+     * 이 발신자 토큰이 최근(30일) 봇 확인을 통과했는가. Redis 가 죽었으면 통과 기록을 볼 수 없으므로 false 로 보고
+     * 봇 확인을 받게 한다. 발신 제한이 모두 꺼진 동안 봇 확인까지 꺼지면 막을 것이 남지 않는다.
+     */
     public boolean humanPassed(String tokenHash) {
         if (tokenHash == null) {
             return false;
@@ -155,7 +163,7 @@ public class RateLimiter {
             return counters.exists(humanKey(tokenHash));
         } catch (RuntimeException e) {
             failOpen(e);
-            return true;
+            return false;
         }
     }
 

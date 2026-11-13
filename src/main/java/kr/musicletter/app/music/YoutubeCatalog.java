@@ -109,16 +109,24 @@ public class YoutubeCatalog {
             return new SearchResult("ok", "cache", cached.get());
         }
         Instant now = clock.instant();
-        if (quota.searchDisabled(now)) {
-            return unavailable(now, actorHash);
-        }
-        // IP 하나가 하루 검색 쿼터를 다 쓰지 못하게 한다. 이 IP 의 검색만 막고 다른 사람의 검색은 그대로 둔다.
-        if (quota.incrementIpSearch(ipHash, now) > props.ipSearchDailyLimit()) {
-            metrics.search("ip_limited");
-            events.record(EventType.SEARCH, null, null, actorHash, Map.of("result", "ip_limited"));
+        long used;
+        try {
+            if (quota.searchDisabled(now)) {
+                return unavailable(now, actorHash);
+            }
+            // IP 하나가 하루 검색 쿼터를 다 쓰지 못하게 한다. 이 IP 의 검색만 막고 다른 사람의 검색은 그대로 둔다.
+            if (quota.incrementIpSearch(ipHash, now) > props.ipSearchDailyLimit()) {
+                metrics.search("ip_limited");
+                events.record(EventType.SEARCH, null, null, actorHash, Map.of("result", "ip_limited"));
+                return SearchResult.unavailable();
+            }
+            used = quota.incrementSearch(now);
+        } catch (RuntimeException e) {
+            // Redis 가 죽어 검색 수를 셀 수 없다. 세지 않고 검색하면 쿼터가 바닥나므로 직접 적기로 안내한다(500 대신).
+            log.warn("youtube search not counted (redis unavailable): {}", e.getClass().getSimpleName());
+            metrics.search("quota_unknown");
             return SearchResult.unavailable();
         }
-        long used = quota.incrementSearch(now);
         int limit = props.searchDailyLimit();
         if (used > limit) {
             quota.disableSearch(now);
@@ -238,7 +246,10 @@ public class YoutubeCatalog {
         });
     }
 
-    /** videos.list 유닛 예산(기본 하루 9,000). 넘으면 false. */
+    /**
+     * videos.list 유닛 예산(기본 하루 9,000). 넘으면 false. Redis 가 죽어 쓴 양을 셀 수 없으면 쓰지 않는다(false):
+     * 세지 않고 부르면 구글 쪽 실제 쿼터(10,000)가 바닥나 다음 날까지 링크 확인이 모두 막힌다. 그동안은 직접 적기로 안내한다.
+     */
     public boolean tryUnits(Instant now, int units) {
         try {
             long used = quota.incrementUnits(now, units);
@@ -248,7 +259,8 @@ public class YoutubeCatalog {
             }
             return true;
         } catch (RuntimeException e) {
-            return true;
+            log.warn("youtube units not counted (redis unavailable): {}", e.getClass().getSimpleName());
+            return false;
         }
     }
 

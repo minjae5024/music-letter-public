@@ -16,6 +16,7 @@ import kr.musicletter.infra.persistence.LetterRepository;
 import kr.musicletter.infra.persistence.NotificationOutboxRepository;
 import kr.musicletter.infra.persistence.ReportRepository;
 import kr.musicletter.infra.persistence.SenderBanRepository;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -69,7 +70,7 @@ public class RetentionService {
     public Map<String, Integer> run() {
         Instant now = clock.instant();
         Map<String, Integer> r = new LinkedHashMap<>();
-        r.put("sender_network_cleared", inTx(() -> letters.clearSenderNetworkInfo(now.minus(SENDER_LOG))));
+        r.put("sender_network_cleared", clearSenderNetworkInfo(now.minus(SENDER_LOG)));
         r.put("deleted_letters_purged", inTx(() -> letters.purgeDeleted(LetterStatus.DELETED, now.minus(DELETED_LETTER))));
         r.put("reports_purged", inTx(() -> reports.deleteCreatedBefore(now.minus(REPORT))));
         r.put("subscriptions_purged", inTx(() -> purgeSubscriptions(now)));
@@ -104,17 +105,47 @@ public class RetentionService {
                 .update();
     }
 
-    /** 90일 지난 이벤트의 actor_hash 를 EVENT_BATCH 행씩 비운다(2주 검증 신호는 그 안의 값만 쓴다). */
+    /**
+     * 90일 지난 이벤트의 actor_hash 를 EVENT_BATCH 행씩 비운다(2주 검증 신호는 그 안의 값만 쓴다).
+     * 아직 비우지 않은 가장 오래된 시각을 한 번 찾아 거기서부터 비운다. 예전에는 묶음마다 이미 비운 몇 달 치 행을 처음부터
+     * 다시 훑었다(event_log 는 1년 둔다). 고정 기간으로 자르지 않으므로 잡이 오래 멈췄다 돌아와도 놓치는 행이 없다.
+     */
     int clearEventActors(Instant cutoff) {
         Timestamp at = Timestamp.from(cutoff);
+        Timestamp from = jdbc.sql("SELECT MIN(created_at) FROM event_log WHERE created_at < :cutoff AND actor_hash IS NOT NULL")
+                .param("cutoff", at).query(Timestamp.class).optional().orElse(null);
+        if (from == null) {
+            return 0;
+        }
         int total = 0;
         while (true) {
             Integer n = tx.execute(s -> jdbc.sql("UPDATE event_log SET actor_hash = NULL "
-                            + "WHERE created_at < :cutoff AND actor_hash IS NOT NULL ORDER BY created_at LIMIT " + EVENT_BATCH)
-                    .param("cutoff", at).update());
+                            + "WHERE created_at >= :from AND created_at < :cutoff AND actor_hash IS NOT NULL "
+                            + "ORDER BY created_at LIMIT " + EVENT_BATCH)
+                    .param("from", from).param("cutoff", at).update());
             int cleared = n == null ? 0 : n;
             total += cleared;
             if (cleared < EVENT_BATCH) {
+                return total;
+            }
+        }
+    }
+
+    /**
+     * 90일 지난 편지의 발신 IP 해시·UA 를 EVENT_BATCH 통씩 비운다. 대상 id 를 먼저 읽고(잠그지 않는 읽기) 그 id 만
+     * 고쳐서, 한 번의 UPDATE 가 편지 표를 통째로 훑으며 최근 편지 행까지 잠그지 않게 한다(보내기·공개와 겹치지 않게).
+     */
+    int clearSenderNetworkInfo(Instant cutoff) {
+        int total = 0;
+        long afterId = 0;
+        while (true) {
+            List<Long> ids = letters.findIdsWithSenderNetworkInfo(cutoff, afterId, PageRequest.of(0, EVENT_BATCH));
+            if (ids.isEmpty()) {
+                return total;
+            }
+            total += inTx(() -> letters.clearSenderNetworkInfo(ids));
+            afterId = ids.get(ids.size() - 1);
+            if (ids.size() < EVENT_BATCH) {
                 return total;
             }
         }

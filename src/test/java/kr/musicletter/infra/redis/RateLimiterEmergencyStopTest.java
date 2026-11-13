@@ -88,4 +88,26 @@ class RateLimiterEmergencyStopTest {
                 .contains(RateLimiter.Rule.GLOBAL_PER_MINUTE);
         assertThat(limiter(120).checkSend("token-a", "ip-a", 1L, now)).isEmpty();
     }
+
+    /** 회귀: 긴급 정지도 Redis 카운터를 읽어 판단해서, Redis 가 죽으면 정지가 듣지 않았다. */
+    @Test
+    void Redis가_죽어도_긴급_정지는_막는다() {
+        Instant now = Instant.parse("2026-10-06T03:00:00Z");
+        RedisCounters dead = new MemoryCounters() {
+            @Override
+            public long incrementBy(String key, long delta, Duration ttl) {
+                throw new IllegalStateException("redis down");
+            }
+
+            @Override
+            public boolean exists(String key) {
+                throw new IllegalStateException("redis down");
+            }
+        };
+
+        assertThat(new RateLimiter(dead, new RateLimit(5, 20, 300, 10, 10, 20, 0, 10), null)
+                .checkSend("token-a", "ip-a", 1L, now)).contains(RateLimiter.Rule.GLOBAL_PER_MINUTE);
+        assertThat(new RateLimiter(dead, new RateLimit(5, 20, 300, 10, 10, 20, 120, 10), null)
+                .checkSend("token-a", "ip-a", 1L, now)).isEmpty();
+    }
 }
