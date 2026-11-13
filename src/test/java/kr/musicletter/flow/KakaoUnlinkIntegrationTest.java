@@ -236,7 +236,7 @@ class KakaoUnlinkIntegrationTest extends IntegrationTest {
         fixtures.send(box, "a", "dQw4w9WgXcQ", "첫 편지");
         assertThat(worker.processDue()).isEqualTo(1);
         fixtures.send(box, "b", "9bZkp7q19f0", "이어서 온 편지");
-        settings.requestEmailVerification(owner.getId(), "new@example.com");
+        settings.requestEmailVerification(owner.getId(), "new@example.com", "ip-hash");
         // 메일 한도로 저녁 요약을 기다리는 알림.
         jdbc.update("UPDATE notification_outbox SET status = 'SKIPPED_DIGEST' WHERE member_id = ? AND status = 'PENDING' "
                 + "AND type <> 'EMAIL_VERIFY'", owner.getId());

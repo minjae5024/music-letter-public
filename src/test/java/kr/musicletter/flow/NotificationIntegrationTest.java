@@ -251,7 +251,7 @@ class NotificationIntegrationTest extends IntegrationTest {
     @Test
     void 이메일_인증_메일의_링크로_인증하고_토큰은_발송_뒤_지운다() throws Exception {
         Member member = fixtures.member("verify-me");
-        settings.requestEmailVerification(member.getId(), " me@example.com ");
+        settings.requestEmailVerification(member.getId(), " me@example.com ", "ip-hash");
         worker.processDue();
 
         MimeMessage mail = MAIL.getReceivedMessages()[0];
@@ -277,7 +277,7 @@ class NotificationIntegrationTest extends IntegrationTest {
     @Test
     void 이메일을_지우면_주소와_인증_요청을_비우고_이메일_알림을_끈다() {
         Member owner = fixtures.memberWithEmail("leaving-email", "owner@example.com");
-        settings.requestEmailVerification(owner.getId(), "new@example.com");
+        settings.requestEmailVerification(owner.getId(), "new@example.com", "ip-hash");
         assertThat(count("SELECT COUNT(*) FROM email_verification WHERE member_id = ?", owner.getId())).isEqualTo(1);
 
         settings.removeEmail(owner.getId());
@@ -301,10 +301,34 @@ class NotificationIntegrationTest extends IntegrationTest {
     void 인증_메일은_하루_5번까지() {
         Member member = fixtures.member("spammy");
         for (int i = 0; i < 5; i++) {
-            settings.requestEmailVerification(member.getId(), "me" + i + "@example.com");
+            settings.requestEmailVerification(member.getId(), "me" + i + "@example.com", "ip-hash");
         }
-        assertThatThrownBy(() -> settings.requestEmailVerification(member.getId(), "me6@example.com"))
+        assertThatThrownBy(() -> settings.requestEmailVerification(member.getId(), "me6@example.com", "ip-hash"))
                 .isInstanceOf(UserFacingException.class).hasMessageContaining("5번");
+    }
+
+    /** 회귀: 제한이 회원당뿐이라 계정 여러 개로 남의 주소에 인증 메일을 계속 보낼 수 있었다. */
+    @Test
+    void 인증_메일은_받는_주소당_하루_3번_IP당_하루_10번까지() {
+        // 같은 주소는 계정이 달라도(대소문자·공백을 바꿔도) 하루 3번.
+        for (int i = 0; i < 3; i++) {
+            settings.requestEmailVerification(fixtures.member("victim-" + i).getId(),
+                    i == 0 ? "victim@example.com" : " Victim@Example.com ", "ip-" + i);
+        }
+        assertThatThrownBy(() -> settings.requestEmailVerification(fixtures.member("victim-x").getId(),
+                "victim@example.com", "ip-x"))
+                .isInstanceOf(UserFacingException.class).hasMessageContaining("이 주소로는");
+
+        // 한 네트워크에서는 계정·주소가 달라도 하루 10번.
+        for (int i = 0; i < 10; i++) {
+            settings.requestEmailVerification(fixtures.member("same-ip-" + i).getId(), "user" + i + "@example.com",
+                    "shared-ip");
+        }
+        assertThatThrownBy(() -> settings.requestEmailVerification(fixtures.member("same-ip-x").getId(),
+                "other@example.com", "shared-ip"))
+                .isInstanceOf(UserFacingException.class).hasMessageContaining("이 네트워크에서는");
+        // 받는 주소 원값은 Redis 에 남지 않는다(해시로만 센다).
+        assertThat(redis.keys("ml:rl:verify-to:*")).noneMatch(k -> k.contains("example.com"));
     }
 
     @Test

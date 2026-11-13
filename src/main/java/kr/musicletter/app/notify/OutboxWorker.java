@@ -8,6 +8,7 @@ import java.util.Map;
 import kr.musicletter.app.ops.EventRecorder;
 import kr.musicletter.app.ops.MlMetrics;
 import kr.musicletter.config.MusicLetterProperties;
+import kr.musicletter.domain.EmailVerification;
 import kr.musicletter.domain.EventType;
 import kr.musicletter.domain.Member;
 import kr.musicletter.domain.NotificationOutbox;
@@ -32,6 +33,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * 아웃박스 워커(10초마다). 짧은 트랜잭션으로 20건을 잠그고 리스(5분)를 건 뒤,
  * 트랜잭션 밖에서 보내고 결과를 다시 짧은 트랜잭션으로 기록한다(최소 1회 발송).
+ * 메일 예산(MailBudget, 최근 24시간)은 종류별 몫으로 쓰고, 몫이 차면 새 편지 알림은 저녁 요약으로 넘기며 나머지는 미룬다.
  */
 @Service
 public class OutboxWorker {
@@ -132,6 +134,22 @@ public class OutboxWorker {
             metrics.notification(o.getChannel().name(), "cancelled");
             return;
         }
+        // 발신자 알림인데 신청 행이 없어졌다(편지를 지웠거나 발신자가 신청을 취소했다). 받는 주소를 비우고 보내지 않는다.
+        if (o.getType() == OutboxType.SENDER_NOTIFY && !subscriptionExists(o)) {
+            finish(id, n -> n.cancel("subscription gone"));
+            metrics.notification(o.getChannel().name(), "cancelled");
+            return;
+        }
+        // 예산 때문에 미뤄지다 인증 링크가 만료됐으면 보내지 않는다(열어도 쓸 수 없는 링크다).
+        if (o.getType() == OutboxType.EMAIL_VERIFY && o.getCreatedAt() != null
+                && !now.isBefore(o.getCreatedAt().plus(EmailVerification.TTL))) {
+            finish(id, n -> {
+                n.cancel("verification expired");
+                n.scrubPayload();
+            });
+            metrics.notification(o.getChannel().name(), "cancelled");
+            return;
+        }
         MessageComposer.Composed msg = composer.compose(o, member);
         try {
             if (o.getChannel() == OutboxChannel.EMAIL) {
@@ -141,8 +159,9 @@ public class OutboxWorker {
                     finish(id, n -> n.cancel("no verified email"));
                     return;
                 }
-                if (!mailBudget.tryAcquire(now)) {
-                    budgetExhausted(id, o.getType(), now);
+                MailBudget.Kind kind = budgetKind(o.getType());
+                if (!mailBudget.tryAcquire(kind, now)) {
+                    budgetExhausted(id, o.getType(), kind, now);
                     return;
                 }
                 try {
@@ -151,8 +170,10 @@ public class OutboxWorker {
                     mailBudget.release(now);
                     throw e;
                 }
-                if (mailBudget.used(now) >= Math.round(mailBudget.dailyLimit() * 400.0 / 450.0)) {
-                    discord.alert("mail-400", "오늘 메일 발송 " + mailBudget.used(now) + "/" + mailBudget.dailyLimit() + "통.");
+                long used = mailBudget.used(now);
+                if (used >= mailBudget.bulkLimit()) {
+                    discord.alert("mail-400", "최근 24시간 메일 발송 " + used + "/" + mailBudget.dailyLimit() + "통. 새 편지 알림 몫("
+                            + mailBudget.bulkLimit() + "통)을 다 써서 새 편지 알림은 저녁 요약으로 묶어요.");
                 }
             } else {
                 metrics.externalVoid("kakao", () -> kakao.sendToMe(o.getMemberId(), msg.text(), msg.link(),
@@ -226,14 +247,34 @@ public class OutboxWorker {
         return "카카오가 알림 발송을 거절했어요(" + e.getMessage() + "). 앱 키·Client Secret 과 talk_message 권한(비즈 앱·동의 항목)을 확인해 주세요.";
     }
 
-    private void budgetExhausted(Long id, OutboxType type, Instant now) {
-        discord.alert("mail-450", "메일 하루 예산(" + mailBudget.dailyLimit() + "통)을 다 썼어요. 남은 알림은 저녁 요약으로 묶어요.");
+    /** 새 편지 알림·요약은 BULK(미뤄도 된다), 인증·발신자 알림·신고 결과는 PRIORITY(남겨 둔 몫까지 쓴다). */
+    static MailBudget.Kind budgetKind(OutboxType type) {
+        return type.digestible() || type == OutboxType.DIGEST ? MailBudget.Kind.BULK : MailBudget.Kind.PRIORITY;
+    }
+
+    /**
+     * 그 종류의 몫을 다 썼다. 새 편지 알림은 저녁 요약으로 넘기고, 그 밖의 메일은 실패로 세지 않고(재시도 횟수를 쓰지 않는다)
+     * 가장 오래된 시간 묶음이 빠지는 다음 정각에 다시 시도한다.
+     */
+    private void budgetExhausted(Long id, OutboxType type, MailBudget.Kind kind, Instant now) {
         if (type.digestible()) {
+            discord.alert("mail-450", "최근 24시간 메일이 새 편지 알림 몫(" + mailBudget.bulkLimit()
+                    + "통)에 닿았어요. 남은 새 편지 알림은 저녁 요약으로 묶어요.");
             finish(id, n -> n.skipToDigest(now));
             metrics.notification("EMAIL", "digest");
-        } else {
-            finish(id, n -> n.markFailure("mail budget exhausted", now));
+            return;
         }
+        if (kind == MailBudget.Kind.PRIORITY) {
+            discord.alert("mail-full", "최근 24시간 메일 예산(" + mailBudget.dailyLimit() + "통)을 다 썼어요. 인증·발신자 알림·"
+                    + "신고 결과 메일을 자리가 나는 대로(정각마다) 다시 보내요.");
+        }
+        finish(id, n -> n.scheduleAt(MailBudget.nextSlot(now)));
+        metrics.notification("EMAIL", "deferred");
+    }
+
+    private boolean subscriptionExists(NotificationOutbox o) {
+        Object subId = Json.map(o.getPayload()).get("subscriptionId");
+        return subId instanceof Number n && subscriptions.existsById(n.longValue());
     }
 
     private void afterSent(NotificationOutbox o) {

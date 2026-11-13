@@ -386,6 +386,6 @@ class MailDisabledIntegrationTest extends IntegrationTest {
 
     @Test
     void 디스코드_일일_요약은_메일_예산_대신_메일이_꺼진_것을_알린다() {
-        assertThat(summary.dailySummary()).contains("메일 꺼짐").doesNotContain("오늘 메일 예산");
+        assertThat(summary.dailySummary()).contains("메일 꺼짐").doesNotContain("최근 24시간 메일");
     }
 }

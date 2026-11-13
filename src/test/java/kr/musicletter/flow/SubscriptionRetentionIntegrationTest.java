@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import kr.musicletter.app.box.BoxService;
+import kr.musicletter.app.box.InboxService;
 import kr.musicletter.app.letter.SendLetterService.SendOutcome;
 import kr.musicletter.app.letter.SenderNotifyService;
+import kr.musicletter.app.notify.OutboxWorker;
 import kr.musicletter.app.ops.RetentionService;
 import kr.musicletter.domain.Member;
 import kr.musicletter.domain.MusicBox;
@@ -23,10 +26,61 @@ class SubscriptionRetentionIntegrationTest extends IntegrationTest {
     @Autowired
     RetentionService retention;
 
-    private void subscribe(MusicBox box, String sender) {
+    @Autowired
+    InboxService inbox;
+
+    @Autowired
+    BoxService boxService;
+
+    @Autowired
+    OutboxWorker worker;
+
+    /** 편지를 보내고 "열면 알림"을 신청한다. 신청한 편지의 id. */
+    private Long subscribe(MusicBox box, String sender) {
         SendOutcome sent = fixtures.send(box, sender, "dQw4w9WgXcQ", "열리면 봐 줘");
         senderNotify.subscribe(sent.letterPublicId(), senderNotify.issueToken(sent.letterPublicId()),
                 sender + "@example.com");
+        return fixtures.letter(sent.letterPublicId()).getId();
+    }
+
+    /** 회귀: 지운 편지의 발신자 이메일이 90일 정리 잡이 돌 때까지 남았다("메일 주소는 바로 지워요"와 어긋났다). */
+    @Test
+    void 주인이_편지나_박스를_지우면_발신자_이메일도_바로_지운다() {
+        Member owner = fixtures.member("owner");
+        MusicBox box = fixtures.box(owner, "편지 하나 지울 박스");
+        Long letterId = subscribe(box, "sender-1");
+        subscribe(box, "sender-2");
+
+        inbox.delete(owner.getId(), letterId);
+        assertThat(count("SELECT COUNT(*) FROM letter_notify_subscription WHERE letter_id = ?", letterId)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM letter_notify_subscription")).isEqualTo(1);
+
+        boxService.delete(owner.getId(), box.getId());
+        assertThat(count("SELECT COUNT(*) FROM letter_notify_subscription")).isZero();
+    }
+
+    @Test
+    void 주인이_연_뒤_지운_편지의_발신자_알림은_보내지_않고_받는_주소를_비운다() {
+        Member owner = fixtures.member("owner");
+        Long letterId = subscribe(fixtures.box(owner, "열고 바로 지운 박스"), "sender-1");
+        inbox.markRead(owner.getId(), letterId);
+        inbox.delete(owner.getId(), letterId);
+
+        worker.processDue();
+
+        assertThat(jdbc.queryForObject("SELECT CONCAT(status, '/', recipient IS NULL) FROM notification_outbox "
+                + "WHERE type = 'SENDER_NOTIFY'", String.class)).isEqualTo("CANCELLED/1");
+        assertThat(MAIL.getReceivedMessages()).isEmpty();
+    }
+
+    @Test
+    void 이미_남아_있던_지운_편지의_신청은_보관_정리가_기간과_상관없이_지운다() {
+        Member owner = fixtures.member("owner");
+        Long letterId = subscribe(fixtures.box(owner, "예전에 지운 편지"), "sender-1");
+        jdbc.update("UPDATE letter SET status = 'DELETED' WHERE id = ?", letterId);
+
+        assertThat(purge()).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM letter_notify_subscription")).isZero();
     }
 
     private int purge() {

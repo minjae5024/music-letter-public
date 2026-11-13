@@ -136,7 +136,7 @@ export default function Dashboard() {
                 <span className="small muted"> / {d.mailLimit}</span>
               </div>
             )}
-            <div className="k">오늘 메일</div>
+            <div className="k">최근 24시간 메일</div>
             {d.mailMode !== 'disabled' && (
               <div className="gauge">
                 <i className={d.mailUsed >= 400 ? 'hot' : ''} style={{ width: `${pct(d.mailUsed, d.mailLimit)}%` }} />

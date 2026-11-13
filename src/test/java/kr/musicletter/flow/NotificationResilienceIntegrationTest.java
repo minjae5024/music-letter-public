@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
-import java.time.format.DateTimeFormatter;
 import kr.musicletter.app.account.NotificationSettingsService;
 import kr.musicletter.app.common.Times;
 import kr.musicletter.app.notify.DigestService;
@@ -17,6 +16,7 @@ import kr.musicletter.domain.Member;
 import kr.musicletter.domain.MusicBox;
 import kr.musicletter.domain.NotificationOutbox;
 import kr.musicletter.domain.NotifyChannel;
+import kr.musicletter.infra.mail.MailBudget;
 import kr.musicletter.infra.persistence.MemberRepository;
 import kr.musicletter.support.IntegrationTest;
 import kr.musicletter.support.ScriptedKakaoApi;
@@ -47,6 +47,9 @@ class NotificationResilienceIntegrationTest extends IntegrationTest {
     @Autowired
     OpsJobs opsJobs;
 
+    @Autowired
+    MailBudget mailBudget;
+
     @BeforeEach
     void resetKakao() {
         kakao.reset();
@@ -63,7 +66,7 @@ class NotificationResilienceIntegrationTest extends IntegrationTest {
     }
 
     private String budgetKey() {
-        return "ml:mail:count:" + Times.kstDate(clock.instant()).format(DateTimeFormatter.BASIC_ISO_DATE);
+        return MailBudget.bucketKey(clock.instant());
     }
 
     /** 오늘(KST) hh:mm 으로 시계를 옮긴다. */
@@ -176,11 +179,70 @@ class NotificationResilienceIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void 새_편지_알림_몫을_다_써도_인증_메일은_남겨_둔_몫으로_보낸다() throws Exception {
+        Member owner = fixtures.memberWithEmail("reserved", "reserved@example.com");
+        Member newcomer = fixtures.member("newcomer");
+        redis.opsForValue().set(budgetKey(), String.valueOf(mailBudget.bulkLimit()));
+
+        fixtures.send(fixtures.box(owner, "붐비는 박스"), "a", "dQw4w9WgXcQ", "하나");
+        settings.requestEmailVerification(newcomer.getId(), "newcomer@example.com", "ip-hash");
+        worker.processDue();
+
+        // 새 편지 알림은 요약으로 넘어가고, 인증 메일은 남겨 둔 몫으로 바로 나간다.
+        assertThat(count("SELECT COUNT(*) FROM notification_outbox WHERE type = 'LETTER_RECEIVED' AND status = 'SKIPPED_DIGEST'"))
+                .isEqualTo(1);
+        assertThat(MAIL.getReceivedMessages()).singleElement()
+                .satisfies(m -> assertThat(m.getAllRecipients()[0].toString()).isEqualTo("newcomer@example.com"));
+        assertThat(alerted("mail-450")).isTrue();
+    }
+
+    /** 회귀: 예산이 차면 인증·발신자 알림·신고 결과 메일이 재시도 횟수를 다 써 영구 실패(FAILED)로 끝났다. */
+    @Test
+    void 예산이_모두_차면_인증_메일은_실패로_세지_않고_다음_정각에_다시_보낸다() throws Exception {
+        Member newcomer = fixtures.member("waiting");
+        String full = budgetKey();
+        redis.opsForValue().set(full, String.valueOf(mailBudget.dailyLimit()));
+        settings.requestEmailVerification(newcomer.getId(), "waiting@example.com", "ip-hash");
+
+        worker.processDue();
+        assertThat(outboxState()).isEqualTo("PENDING/0");
+        assertThat(alerted("mail-full")).isTrue();
+        assertThat(worker.processDue()).isZero();
+
+        // 다음 정각을 지나도 그 묶음이 창에 남아 있으면 다시 미룬다. 묶음이 빠지면(여기서는 지워서 흉내 낸다) 보낸다.
+        clock.set(MailBudget.nextSlot(clock.instant()).plusSeconds(1));
+        worker.processDue();
+        assertThat(outboxState()).isEqualTo("PENDING/0");
+        redis.delete(full);
+        clock.set(MailBudget.nextSlot(clock.instant()).plusSeconds(1));
+        worker.processDue();
+
+        assertThat(outboxState()).isEqualTo("SENT/0");
+        assertThat(MAIL.getReceivedMessages()).hasSize(1);
+    }
+
+    @Test
+    void 예산을_기다리다_인증_링크가_만료되면_보내지_않고_취소한다() {
+        Member newcomer = fixtures.member("too-late");
+        redis.opsForValue().set(budgetKey(), String.valueOf(mailBudget.dailyLimit()));
+        settings.requestEmailVerification(newcomer.getId(), "late@example.com", "ip-hash");
+        worker.processDue();
+
+        clock.advance(Duration.ofHours(25));
+        worker.processDue();
+
+        assertThat(outboxState()).isEqualTo("CANCELLED/0");
+        assertThat(jdbc.queryForObject("SELECT payload FROM notification_outbox ORDER BY id DESC LIMIT 1", String.class))
+                .isEqualTo("{}");
+        assertThat(MAIL.getReceivedMessages()).isEmpty();
+    }
+
+    @Test
     void 메일_하루_예산을_넘으면_저녁_요약으로_묶어_한_통만_보낸다() throws Exception {
         Member owner = fixtures.memberWithEmail("busy", "busy@example.com");
         MusicBox morning = fixtures.box(owner, "아침 박스");
         MusicBox night = fixtures.box(owner, "밤 박스");
-        String budgetKey = "ml:mail:count:" + Times.kstDate(clock.instant()).format(DateTimeFormatter.BASIC_ISO_DATE);
+        String budgetKey = budgetKey();
         redis.opsForValue().set(budgetKey, "450");
 
         fixtures.send(morning, "a", "dQw4w9WgXcQ", "하나");
@@ -215,7 +277,8 @@ class NotificationResilienceIntegrationTest extends IntegrationTest {
         Member owner = fixtures.memberWithEmail("early", "early@example.com");
         MusicBox first = fixtures.box(owner, "첫 박스");
         MusicBox second = fixtures.box(owner, "둘째 박스");
-        redis.opsForValue().set(budgetKey(), "450");
+        String full = budgetKey();
+        redis.opsForValue().set(full, "450");
         fixtures.send(first, "a", "dQw4w9WgXcQ", "하나");
         worker.processDue();
 
@@ -227,7 +290,7 @@ class NotificationResilienceIntegrationTest extends IntegrationTest {
 
         // 예전에는 같은 날짜 키 때문에 21시 요약이 건너뛰어져 둘째 알림이 사라졌다.
         kstTime(21, 0);
-        redis.delete(budgetKey());
+        redis.delete(full);
         assertThat(digests.buildDigests()).isEqualTo(1);
         worker.processDue();
 

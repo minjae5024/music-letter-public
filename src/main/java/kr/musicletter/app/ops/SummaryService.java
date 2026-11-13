@@ -77,7 +77,7 @@ public class SummaryService {
         if (props.mail().disabled()) {
             sb.append(" · 메일 꺼짐");
         } else {
-            sb.append(" · 오늘 메일 예산 ").append(mailBudget.used(now)).append('/').append(mailBudget.dailyLimit());
+            sb.append(" · 최근 24시간 메일 ").append(mailBudget.used(now)).append('/').append(mailBudget.dailyLimit());
         }
         sb.append('\n');
         sb.append("아웃박스 실패 ").append(outbox.countByStatus(OutboxStatus.FAILED))

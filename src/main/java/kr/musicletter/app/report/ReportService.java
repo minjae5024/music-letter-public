@@ -30,6 +30,7 @@ import kr.musicletter.domain.ReportEnums.ReportStatus;
 import kr.musicletter.domain.ReportEnums.ReporterType;
 import kr.musicletter.domain.ReportReason;
 import kr.musicletter.infra.discord.DiscordNotifier;
+import kr.musicletter.infra.persistence.LetterNotifySubscriptionRepository;
 import kr.musicletter.infra.persistence.LetterRepository;
 import kr.musicletter.infra.persistence.MemberRepository;
 import kr.musicletter.infra.persistence.MusicBoxRepository;
@@ -68,12 +69,13 @@ public class ReportService {
     private final RedisCounters counters;
     private final LetterLocks locks;
     private final CardEvictor cards;
+    private final LetterNotifySubscriptionRepository subscriptions;
     private final Clock clock;
 
     public ReportService(ReportRepository reports, LetterRepository letters, MusicBoxRepository boxes,
                          MemberRepository members, NotificationService notifications, EventRecorder events,
                          DiscordNotifier discord, RateLimiter rateLimiter, RedisCounters counters, LetterLocks locks, CardEvictor cards,
-                         Clock clock) {
+                         LetterNotifySubscriptionRepository subscriptions, Clock clock) {
         this.reports = reports;
         this.letters = letters;
         this.boxes = boxes;
@@ -85,6 +87,7 @@ public class ReportService {
         this.counters = counters;
         this.locks = locks;
         this.cards = cards;
+        this.subscriptions = subscriptions;
         this.clock = clock;
     }
 
@@ -213,6 +216,7 @@ public class ReportService {
         LetterStatus before = letter.getStatus();
         if (action == ReportAction.DELETE) {
             letter.delete(now);
+            subscriptions.deleteByLetterIds(List.of(letter.getId()));
         } else if (before != LetterStatus.ADMIN_BLOCKED) {
             letter.adminBlock(until);
         }

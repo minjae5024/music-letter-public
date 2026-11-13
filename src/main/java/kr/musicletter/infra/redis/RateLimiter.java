@@ -45,7 +45,9 @@ public class RateLimiter {
         REPORT_PER_MINUTE("신고를 너무 자주 했어요. 잠시 뒤에 다시 시도해 주세요."),
         MEMBER_REPORT_DAILY("신고는 하루 %d건까지 할 수 있어요. 더 알릴 편지가 있으면 문의 메일로 보내 주세요."),
         BEACON_PER_MINUTE("too many events"),
-        VERIFY_EMAIL_DAILY("인증 메일은 하루 5번까지 보낼 수 있어요.");
+        VERIFY_EMAIL_DAILY("인증 메일은 하루 5번까지 보낼 수 있어요."),
+        VERIFY_EMAIL_RECIPIENT_DAILY("이 주소로는 오늘 인증 메일을 더 보낼 수 없어요. 내일 다시 시도해 주세요."),
+        VERIFY_EMAIL_IP_DAILY("이 네트워크에서는 오늘 인증 메일을 더 보낼 수 없어요. 내일 다시 시도해 주세요.");
 
         private final String message;
 

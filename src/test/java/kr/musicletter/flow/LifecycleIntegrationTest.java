@@ -747,7 +747,7 @@ class LifecycleIntegrationTest extends IntegrationTest {
         assertThat(jobRunner.lastSuccess().get(Job.SNAPSHOT_REFRESH))
                 .isEqualTo(clock.instant().truncatedTo(ChronoUnit.SECONDS));
         assertThat(summary.dailySummary()).contains("영상 정보 25일 지남 0 · 30일 지남 0").contains("\n판 ")
-                .contains("오늘 메일 예산 ").doesNotContain("메일 꺼짐");
+                .contains("최근 24시간 메일 ").doesNotContain("메일 꺼짐");
     }
 
     @Test

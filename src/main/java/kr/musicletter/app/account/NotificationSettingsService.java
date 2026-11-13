@@ -30,6 +30,8 @@ public class NotificationSettingsService {
     private static final Pattern EMAIL = Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
     public static final String KAKAO_SCOPE = "talk_message";
     public static final int VERIFY_EMAILS_PER_DAY = 5;
+    public static final int VERIFY_EMAILS_PER_RECIPIENT_DAY = 3;
+    public static final int VERIFY_EMAILS_PER_IP_DAY = 10;
 
     private final MemberRepository members;
     private final EmailVerificationRepository verifications;
@@ -38,6 +40,7 @@ public class NotificationSettingsService {
     private final KakaoApi kakaoApi;
     private final KakaoUnlinkService kakaoUnlinks;
     private final RateLimiter rateLimiter;
+    private final Hashing hashing;
     private final IdGenerator ids;
     private final Clock clock;
     private final MusicLetterProperties props;
@@ -45,7 +48,8 @@ public class NotificationSettingsService {
     public NotificationSettingsService(MemberRepository members, EmailVerificationRepository verifications,
                                        NotificationService notifications, KakaoTokenService kakaoTokens,
                                        KakaoApi kakaoApi, KakaoUnlinkService kakaoUnlinks, RateLimiter rateLimiter,
-                                       IdGenerator ids, Clock clock, MusicLetterProperties props) {
+                                       Hashing hashing, IdGenerator ids, Clock clock, MusicLetterProperties props) {
+        this.hashing = hashing;
         this.members = members;
         this.verifications = verifications;
         this.notifications = notifications;
@@ -90,9 +94,13 @@ public class NotificationSettingsService {
         m.changeNotifyChannel(channel, clock.instant());
     }
 
-    /** 인증 메일 요청(하루 5번). 토큰은 해시만 저장한다. 메일이 꺼져 있으면 횟수를 세기 전에 거절한다. */
+    /**
+     * 인증 메일 요청. 회원당 하루 5번, 받는 주소당 하루 3번, IP(IPv6 는 /64)당 하루 10번. 계정 여러 개로 남의 주소에 메일을
+     * 보내거나 같은 Gmail 예산을 쓰지 못하게 한다. 받는 주소는 페퍼 해시로만 센다. 토큰은 해시만 저장한다.
+     * 메일이 꺼져 있으면 횟수를 세기 전에 거절한다. ipHash 는 Hashing.ip 값.
+     */
     @Transactional
-    public void requestEmailVerification(Long memberId, String rawEmail) {
+    public void requestEmailVerification(Long memberId, String rawEmail, String ipHash) {
         if (props.mail().disabled()) {
             throw mailDisabled();
         }
@@ -101,9 +109,17 @@ public class NotificationSettingsService {
             throw Exceptions.badRequest("INVALID_EMAIL", "이메일 주소를 다시 확인해 주세요.");
         }
         Instant now = clock.instant();
+        if (!rateLimiter.tryAcquireDaily("verify-ip", ipHash, VERIFY_EMAILS_PER_IP_DAY, now)) {
+            throw new RateLimitedException(RateLimiter.Rule.VERIFY_EMAIL_IP_DAILY.name(),
+                    RateLimiter.Rule.VERIFY_EMAIL_IP_DAILY.message(VERIFY_EMAILS_PER_IP_DAY));
+        }
         if (!rateLimiter.tryAcquireDaily("verify", String.valueOf(memberId), VERIFY_EMAILS_PER_DAY, now)) {
             throw new RateLimitedException(RateLimiter.Rule.VERIFY_EMAIL_DAILY.name(),
                     RateLimiter.Rule.VERIFY_EMAIL_DAILY.message(VERIFY_EMAILS_PER_DAY));
+        }
+        if (!rateLimiter.tryAcquireDaily("verify-to", hashing.email(email), VERIFY_EMAILS_PER_RECIPIENT_DAY, now)) {
+            throw new RateLimitedException(RateLimiter.Rule.VERIFY_EMAIL_RECIPIENT_DAILY.name(),
+                    RateLimiter.Rule.VERIFY_EMAIL_RECIPIENT_DAILY.message(VERIFY_EMAILS_PER_RECIPIENT_DAY));
         }
         Member m = members.findById(memberId).orElseThrow(() -> new Exceptions.NotFoundException("계정을 찾을 수 없어요."));
         String raw = ids.urlToken(32);

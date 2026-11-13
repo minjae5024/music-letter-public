@@ -16,6 +16,7 @@ import kr.musicletter.domain.LetterStatus;
 import kr.musicletter.domain.MusicBox;
 import kr.musicletter.domain.SenderBan;
 import kr.musicletter.infra.Json;
+import kr.musicletter.infra.persistence.LetterNotifySubscriptionRepository;
 import kr.musicletter.infra.persistence.LetterRepository;
 import kr.musicletter.infra.persistence.MusicBoxRepository;
 import kr.musicletter.infra.persistence.SenderBanRepository;
@@ -40,18 +41,20 @@ public class ModerationService {
     private final SenderBanRepository bans;
     private final LetterLocks locks;
     private final CardEvictor cards;
+    private final LetterNotifySubscriptionRepository subscriptions;
     private final EventRecorder events;
     private final JdbcClient jdbc;
     private final Clock clock;
 
     public ModerationService(LetterRepository letters, MusicBoxRepository boxes, SenderBanRepository bans,
-                             LetterLocks locks, CardEvictor cards, EventRecorder events, JdbcClient jdbc,
-                             Clock clock) {
+                             LetterLocks locks, CardEvictor cards, LetterNotifySubscriptionRepository subscriptions,
+                             EventRecorder events, JdbcClient jdbc, Clock clock) {
         this.letters = letters;
         this.boxes = boxes;
         this.bans = bans;
         this.locks = locks;
         this.cards = cards;
+        this.subscriptions = subscriptions;
         this.events = events;
         this.jdbc = jdbc;
         this.clock = clock;
@@ -73,6 +76,7 @@ public class ModerationService {
             boxes.adjustPublishedCount(locked.box().getId(), delta);
         }
         cards.letter(letter.getPublicId());
+        subscriptions.deleteByLetterIds(List.of(letter.getId()));
         record("LETTER_DELETE", locked.box().getId(), adminMemberId, note, Map.of("letter", letter.getPublicId(),
                 "from", before.name()));
     }

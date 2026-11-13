@@ -19,6 +19,7 @@ import kr.musicletter.domain.MemberTerms;
 import kr.musicletter.domain.MusicBox;
 import kr.musicletter.domain.OutboxEnums.OutboxStatus;
 import kr.musicletter.domain.Role;
+import kr.musicletter.infra.persistence.LetterNotifySubscriptionRepository;
 import kr.musicletter.infra.persistence.LetterRepository;
 import kr.musicletter.infra.persistence.MemberRepository;
 import kr.musicletter.infra.persistence.MemberTermsRepository;
@@ -49,6 +50,7 @@ public class AccountService {
     private final EventRecorder events;
     private final LetterLocks locks;
     private final CardEvictor cards;
+    private final LetterNotifySubscriptionRepository subscriptions;
     private final MemberSessions sessions;
     private final KakaoUnlinkService kakaoUnlinks;
     private final TransactionTemplate tx;
@@ -58,7 +60,8 @@ public class AccountService {
 
     public AccountService(MemberRepository members, MemberTermsRepository terms, MusicBoxRepository boxes,
                           LetterRepository letters, NotificationOutboxRepository outbox, ReportRepository reports,
-                          EventRecorder events, LetterLocks locks, CardEvictor cards, MemberSessions sessions,
+                          EventRecorder events, LetterLocks locks, CardEvictor cards,
+                          LetterNotifySubscriptionRepository subscriptions, MemberSessions sessions,
                           KakaoUnlinkService kakaoUnlinks, TransactionTemplate tx, Clock clock,
                           MusicLetterProperties props) {
         this.members = members;
@@ -70,6 +73,7 @@ public class AccountService {
         this.events = events;
         this.locks = locks;
         this.cards = cards;
+        this.subscriptions = subscriptions;
         this.sessions = sessions;
         this.kakaoUnlinks = kakaoUnlinks;
         this.tx = tx;
@@ -165,6 +169,7 @@ public class AccountService {
         }
         if (!boxIds.isEmpty()) {
             letters.deleteAllInBoxes(boxIds, LetterStatus.DELETED, now);
+            subscriptions.deleteByBoxIds(boxIds);
             cards.letters(letters.findPublicIdsByBoxIdIn(boxIds));
         }
         for (MusicBox box : locked) {

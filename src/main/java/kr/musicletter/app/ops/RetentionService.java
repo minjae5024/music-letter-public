@@ -87,15 +87,17 @@ public class RetentionService {
      * "열리면 알려 주기" 신청은 max(신청 + 90일, 박스가 열리는 날 + 7일)이 지나면 지운다.
      * 1년 봉인 박스에 보낸 신청이 열리기도 전에 사라지지 않게 한다. 열리는 날은 일찍 열었으면 그 시각, 아니면
      * 봉인 기한(연장했으면 연장한 기한)이다. 편지·박스가 없으면 90일 규칙만 쓴다.
+     * 지운 편지의 신청은 기간과 상관없이 지운다(편지를 지울 때 함께 지우지만, 그 전에 남은 행도 정리한다).
      */
     int purgeSubscriptions(Instant now) {
         return jdbc.sql("""
                         DELETE s FROM letter_notify_subscription s
                         LEFT JOIN letter l ON l.id = s.letter_id
                         LEFT JOIN music_box b ON b.id = l.box_id
-                        WHERE s.created_at < :created
-                          AND (b.seal_until IS NULL
-                               OR COALESCE(LEAST(b.opened_at, b.seal_until), b.seal_until) < :unsealed)
+                        WHERE (s.created_at < :created
+                               AND (b.seal_until IS NULL
+                                    OR COALESCE(LEAST(b.opened_at, b.seal_until), b.seal_until) < :unsealed))
+                           OR l.status = 'DELETED'
                         """)
                 .param("created", Timestamp.from(now.minus(SUBSCRIPTION)))
                 .param("unsealed", Timestamp.from(now.minus(SUBSCRIPTION_AFTER_UNSEAL)))

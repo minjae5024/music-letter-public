@@ -46,6 +46,15 @@ public class RedisCounters {
                     + "return 0",
             Long.class);
 
+    /** KEYS 의 합이 ARGV[1] 보다 작으면 마지막 키를 하나 늘리고(처음이면 ARGV[2]초 만료) 새 합을, 아니면 -1. */
+    private static final DefaultRedisScript<Long> INCR_IF_SUM_BELOW = new DefaultRedisScript<>(
+            "local sum = 0 "
+                    + "for i = 1, #KEYS do sum = sum + tonumber(redis.call('GET', KEYS[i]) or '0') end "
+                    + "if sum >= tonumber(ARGV[1]) then return -1 end "
+                    + "if redis.call('INCR', KEYS[#KEYS]) == 1 then redis.call('EXPIRE', KEYS[#KEYS], ARGV[2]) end "
+                    + "return sum + 1",
+            Long.class);
+
     /** 카운터 하나의 한도와 만료. limit 이 음수면 세기만 한다. */
     public record Bounded(String key, long limit, Duration ttl) {
     }
@@ -91,6 +100,33 @@ public class RedisCounters {
         keys.add(holdKey);
         keys.addAll(counterKeys);
         redis.execute(RELEASE, keys, holder);
+    }
+
+    /**
+     * 여러 카운터(예: 시간 묶음)의 합이 limit 보다 작을 때만 마지막 키를 하나 늘린다. 한 번에(Lua) 해서 두 워커가 겹쳐도
+     * 합이 limit 을 넘지 않는다. 늘렸으면 새 합, 한도에 닿았으면 -1.
+     */
+    public long incrementIfSumBelow(List<String> keys, long limit, Duration ttl) {
+        Long v = redis.execute(INCR_IF_SUM_BELOW, keys, String.valueOf(limit), String.valueOf(ttl.toSeconds()));
+        return v == null ? -1 : v;
+    }
+
+    /** 여러 카운터의 합(없는 키는 0). */
+    public long sum(List<String> keys) {
+        List<String> values = redis.opsForValue().multiGet(keys);
+        long total = 0;
+        if (values != null) {
+            for (String v : values) {
+                if (v != null) {
+                    try {
+                        total += Long.parseLong(v);
+                    } catch (NumberFormatException ignored) {
+                        // 숫자가 아니면 0 으로 본다(get 과 같게).
+                    }
+                }
+            }
+        }
+        return total;
     }
 
     public long decrement(String key) {

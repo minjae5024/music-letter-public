@@ -18,7 +18,9 @@ import kr.musicletter.config.MusicLetterProperties;
 import kr.musicletter.domain.Member;
 import kr.musicletter.domain.MusicBox;
 import kr.musicletter.domain.NotifyChannel;
+import kr.musicletter.infra.crypto.Hashing;
 import kr.musicletter.web.auth.MemberPrincipal;
+import kr.musicletter.web.support.ClientIp;
 import kr.musicletter.web.support.SenderIdentityService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -46,10 +48,13 @@ public class MeApiController {
     private final SenderIdentityService senders;
     private final MusicLetterProperties props;
     private final LetterViews views;
+    private final Hashing hashing;
 
     public MeApiController(AccountService accounts, BoxService boxes, InboxService inbox, ReportService reports,
                            NotificationSettingsService settings, NotificationService notifications,
-                           SenderIdentityService senders, MusicLetterProperties props, LetterViews views) {
+                           SenderIdentityService senders, MusicLetterProperties props, LetterViews views,
+                           Hashing hashing) {
+        this.hashing = hashing;
         this.accounts = accounts;
         this.boxes = boxes;
         this.inbox = inbox;
@@ -281,8 +286,9 @@ public class MeApiController {
     }
 
     @PostMapping("/settings/email")
-    public Dtos.Notice requestEmail(@AuthenticationPrincipal MemberPrincipal me, @RequestBody Dtos.EmailRequest body) {
-        settings.requestEmailVerification(me.memberId(), body.email());
+    public Dtos.Notice requestEmail(@AuthenticationPrincipal MemberPrincipal me, @RequestBody Dtos.EmailRequest body,
+                                    HttpServletRequest request) {
+        settings.requestEmailVerification(me.memberId(), body.email(), hashing.ip(ClientIp.resolve(request)));
         return new Dtos.Notice("인증 메일을 보냈어요. 24시간 안에 메일의 링크를 열어 주세요.");
     }
 

@@ -19,6 +19,7 @@ import kr.musicletter.domain.InvalidTransitionException;
 import kr.musicletter.domain.LetterStatus;
 import kr.musicletter.domain.MessagePolicy;
 import kr.musicletter.domain.MusicBox;
+import kr.musicletter.infra.persistence.LetterNotifySubscriptionRepository;
 import kr.musicletter.infra.persistence.LetterRepository;
 import kr.musicletter.infra.persistence.MemberRepository;
 import kr.musicletter.infra.persistence.MusicBoxRepository;
@@ -44,11 +45,13 @@ public class BoxService {
     private final LetterLocks locks;
     private final NotificationService notifications;
     private final CardEvictor cards;
+    private final LetterNotifySubscriptionRepository subscriptions;
     private final Clock clock;
 
     public BoxService(MusicBoxRepository boxes, LetterRepository letters, MemberRepository members,
                       MessagePolicy policy, EventRecorder events, MlMetrics metrics, IdGenerator ids,
-                      LetterLocks locks, NotificationService notifications, CardEvictor cards, Clock clock) {
+                      LetterLocks locks, NotificationService notifications, CardEvictor cards,
+                      LetterNotifySubscriptionRepository subscriptions, Clock clock) {
         this.boxes = boxes;
         this.letters = letters;
         this.members = members;
@@ -59,6 +62,7 @@ public class BoxService {
         this.locks = locks;
         this.notifications = notifications;
         this.cards = cards;
+        this.subscriptions = subscriptions;
         this.clock = clock;
     }
 
@@ -191,6 +195,7 @@ public class BoxService {
         Instant now = clock.instant();
         notifications.cancelBatch(box.getNotifyBatchId());
         letters.deleteAllInBoxes(List.of(boxId), LetterStatus.DELETED, now);
+        subscriptions.deleteByBoxIds(List.of(boxId));
         cards.letters(letters.findPublicIdsByBoxIdIn(List.of(boxId)));
         cards.box(box.getSlug());
         box.markDeleted(now);

@@ -257,6 +257,8 @@ public class InboxService {
         adjustPublished(box.getId(), before, letter.getStatus());
         if (letter.getStatus() == LetterStatus.DELETED) {
             cards.letter(letter.getPublicId());
+            // 지운 편지의 "열면 알림" 신청(발신자 이메일)은 더 쓸 일이 없어 같은 트랜잭션에서 지운다.
+            subscriptions.deleteByLetterIds(List.of(letter.getId()));
         }
         if (event != null) {
             events.record(event, box.getId(), memberId, null, Map.of("from", before.name()));

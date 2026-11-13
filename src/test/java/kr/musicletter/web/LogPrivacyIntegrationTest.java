@@ -118,4 +118,17 @@ class LogPrivacyIntegrationTest extends IntegrationTest {
                 .noneMatch(l -> l.contains("비밀 메모") || l.contains("01012345678") || l.contains("나쁜 편지")
                         || l.contains("actor="));
     }
+
+    @Test
+    void 알림_신청_취소_링크의_토큰은_접속_로그에_남지_않는다(CapturedOutput output) throws Exception {
+        String token = "0123456789abcdef0123456789abcdef";
+
+        mvc.perform(get("/n/unsubscribe/" + token));
+        mvc.perform(post("/api/n/unsubscribe/" + token).with(browserCsrf()));
+
+        List<String> access = lines(output, "ACCESS");
+        assertThat(access).anyMatch(l -> l.contains("GET /n/unsubscribe/{token} "))
+                .anyMatch(l -> l.contains("POST /api/n/unsubscribe/{token} "))
+                .noneMatch(l -> l.contains(token));
+    }
 }

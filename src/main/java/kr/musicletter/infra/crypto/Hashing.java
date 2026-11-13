@@ -36,6 +36,11 @@ public class Hashing {
         return senderTokenHash == null ? null : peppered("ev:", senderTokenHash);
     }
 
+    /** 이메일 주소 해시(받는 주소별 제한용). 대소문자·앞뒤 공백을 맞춘 뒤 감싼다. 주소 원값은 남기지 않는다. */
+    public String email(String address) {
+        return peppered("em:", address == null ? "" : address.strip().toLowerCase(Locale.ROOT));
+    }
+
     /** IP 해시. IPv6 는 /64 앞부분만 쓴다(집·휴대폰 한 대가 보통 /64 하나를 통째로 받아 주소를 바꿔 가며 쓴다). */
     public String ip(String ip) {
         return peppered("ip:", networkKey(ip));
