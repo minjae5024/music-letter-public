@@ -3,7 +3,8 @@ package kr.musicletter.app.ops;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Comparator;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -27,14 +28,16 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 영상 스냅샷 갱신(매일 04:30 KST). 유튜브 비인가 데이터는 30일 안에만 보관할 수 있어 25일 지난 것을 다시 받는다.
- * videos.list 50개 묶음 = 1유닛. 사라진 영상은 임베드 불가로 표시하고 받은 시각은 그대로 둔다.
+ * 편지가 아니라 영상 ID 단위로 받는다: 오래된 편지들의 서로 다른 영상 ID 50개 묶음 = videos.list 1번 = 1유닛, 받은 정보는
+ * 그 영상을 담은 편지 전부에 넣는다. 그래서 비용이 편지 수가 아니라 서로 다른 영상 수를 따른다(같은 노래가 몰려도 늘지 않는다).
+ * 사라진 영상은 임베드 불가로 표시하고 받은 시각은 그대로 둔다.
  * 갱신보다 먼저 정리한다: 29일 안에 다시 받지 못한 영상 정보는 영상 ID까지 지우고(지운 편지 포함), 신고에 복사한 영상 ID도
  * 접수 29일 뒤 지운다. 정리를 앞에 두어 API 장애로 갱신이 실패하는 날에도 30일 규칙은 지켜진다.
- * 쓰기는 영상 정보 칸만 바꾸는 조건부 UPDATE(LetterRepository.refreshSnapshot)라, API 를 부르는 사이 주인·관리자가 바꾼
+ * 쓰기는 영상 정보 칸만 바꾸는 조건부 UPDATE(LetterRepository.refreshSnapshots)라, API 를 부르는 사이 주인·관리자가 바꾼
  * 상태·메시지를 덮어쓰지 않고 지운 편지를 되살리지 않는다. 다른 조치와 잠금 순서가 엇갈리지 않게 id 순서로 쓴다.
  * videos.list 가 실패하면 잡을 실패로 끝낸다(경보, 마지막 성공 시각 그대로). 유닛 한도에 걸리면 멈추기만 한다(이미 경보가 감).
  * <p>
- * 한 번에 받는 양은 편지 수가 아니라 유닛으로 묶는다: 하루 유닛 한도의 1/10(9,000이면 900유닛 = 45,000통)까지.
+ * 한 번에 받는 양은 유닛으로 묶는다: 하루 유닛 한도의 1/10(9,000이면 900유닛 = 서로 다른 영상 45,000개)까지.
  * 나머지 9/10 은 낮 동안 이용자의 영상 확인 몫이다. 한 번 실행은 RUN_LIMIT(20분) 안에 멈춰 잡 락(30분)이 풀리기 전에
  * 끝난다(다른 슬롯이 같은 잡을 겹쳐 돌리지 않게). 상한·시간·유닛 때문에 다 받지 못하고 멈췄는데 지워지기 3일 안인
  * 편지가 남아 있으면 디스코드로 알린다(넘친 편지의 영상이 소리 없이 지워지지 않게).
@@ -45,6 +48,8 @@ public class SnapshotRefreshService {
     private static final Logger log = LoggerFactory.getLogger(SnapshotRefreshService.class);
     private static final int BATCH = 50;
     private static final int PURGE_BATCH = 500;
+    /** 같은 영상의 편지를 한 트랜잭션에서 고치는 수. */
+    private static final int WRITE_CHUNK = 500;
     private static final int PURGE_MAX_BATCHES = 40;
     /** 하루 유닛 한도 가운데 갱신이 쓸 수 있는 몫(1/REFRESH_UNIT_SHARE). */
     private static final int REFRESH_UNIT_SHARE = 10;
@@ -76,7 +81,7 @@ public class SnapshotRefreshService {
         this.maxBatches = Math.max(1, props.youtube().unitsDailyLimit() / REFRESH_UNIT_SHARE);
     }
 
-    /** 한 번 실행에서 받는 최대 묶음 수(묶음 하나 = 50통 = 1유닛). */
+    /** 한 번 실행에서 받는 최대 묶음 수(묶음 하나 = 서로 다른 영상 50개 = 1유닛). */
     public int maxBatches() {
         return maxBatches;
     }
@@ -85,7 +90,7 @@ public class SnapshotRefreshService {
         Instant started = clock.instant();
         purgeExpired(started);
         int refreshed = 0;
-        long afterId = 0;
+        String afterVideoId = "";
         boolean stoppedEarly = true;
         for (int i = 0; i < maxBatches; i++) {
             Instant now = clock.instant();
@@ -93,21 +98,20 @@ public class SnapshotRefreshService {
                 log.warn("snapshot refresh stopped: run time limit {}", RUN_LIMIT);
                 break;
             }
-            List<Letter> stale = letters.findStaleSnapshots(now.minus(Letter.SNAPSHOT_STALE_AFTER), LetterStatus.DELETED,
-                    afterId, PageRequest.of(0, BATCH));
-            if (stale.isEmpty()) {
+            List<String> videoIds = letters.findStaleVideoIds(now.minus(Letter.SNAPSHOT_STALE_AFTER), LetterStatus.DELETED,
+                    afterVideoId, PageRequest.of(0, BATCH));
+            if (videoIds.isEmpty()) {
                 stoppedEarly = false;
                 break;
             }
-            afterId = stale.get(stale.size() - 1).getId();
+            afterVideoId = videoIds.get(videoIds.size() - 1);
             if (!catalog.tryUnits(now, 1)) {
                 log.warn("snapshot refresh stopped: unit budget exhausted");
                 break;
             }
-            List<String> ids = stale.stream().map(Letter::getVideoId).distinct().toList();
             Map<String, VideoInfo> found;
             try {
-                found = api.videos(ids).stream().collect(Collectors.toMap(VideoInfo::videoId, Function.identity(),
+                found = api.videos(videoIds).stream().collect(Collectors.toMap(VideoInfo::videoId, Function.identity(),
                         (a, b) -> a));
             } catch (RuntimeException e) {
                 // 삼키면 잡이 성공으로 기록돼 30일을 넘기는 동안 아무도 모른다. 남은 수와 함께 실패로 올린다.
@@ -115,27 +119,41 @@ public class SnapshotRefreshService {
                 throw new JobRunner.JobFailedException("videos.list 실패 " + e.getClass().getSimpleName() + ", 이번에 "
                         + refreshed + "통 갱신, 남은 대상 " + left + "통", e);
             }
-            Map<String, VideoInfo> result = found;
-            List<Letter> ordered = stale.stream().sorted(Comparator.comparing(Letter::getId)).toList();
-            tx.executeWithoutResult(s -> {
-                for (Letter l : ordered) {
-                    VideoInfo v = result.get(l.getVideoId());
-                    if (v != null) {
-                        VideoSnapshot snap = v.toSnapshot();
-                        letters.refreshSnapshot(l.getId(), snap.title(), snap.channel(), snap.thumbnailUrl(),
-                                snap.thumbnailLargeUrl(), snap.durationSeconds(), snap.embeddable(), now,
-                                LetterStatus.DELETED);
-                    } else {
-                        letters.markSnapshotUnavailable(l.getId(), LetterStatus.DELETED);
-                    }
-                }
-            });
-            refreshed += stale.size();
+            refreshed += apply(videoIds, found, now);
         }
         if (stoppedEarly) {
             warnIfPurgeNear(clock.instant(), refreshed);
         }
         return refreshed;
+    }
+
+    /**
+     * 받은 영상 정보를 그 영상을 담은 지우지 않은 편지 전부에 넣는다(오래되지 않은 편지도 받은 시각을 맞춰, 다음부터는 영상
+     * 하나당 25일에 한 번만 받는다). 찾지 못한 영상은 그 편지들을 재생 불가로 표시하고 받은 시각은 그대로 둔다.
+     * 인기 곡 하나에 편지가 많아도 한 트랜잭션이 오래 잠그지 않게 WRITE_CHUNK 통씩, 다른 조치와 잠금 순서가 엇갈리지 않게
+     * id 순서로 쓴다. 바꾼 편지 수를 돌려준다.
+     */
+    private int apply(List<String> videoIds, Map<String, VideoInfo> found, Instant now) {
+        Map<String, List<Long>> idsByVideo = new LinkedHashMap<>();
+        for (Object[] row : letters.findIdsByVideoIds(videoIds, LetterStatus.DELETED)) {
+            idsByVideo.computeIfAbsent((String) row[1], k -> new ArrayList<>()).add(((Number) row[0]).longValue());
+        }
+        int touched = 0;
+        for (Map.Entry<String, List<Long>> e : idsByVideo.entrySet()) {
+            VideoInfo v = found.get(e.getKey());
+            VideoSnapshot snap = v == null ? null : v.toSnapshot();
+            List<Long> ids = e.getValue();
+            for (int from = 0; from < ids.size(); from += WRITE_CHUNK) {
+                List<Long> chunk = ids.subList(from, Math.min(ids.size(), from + WRITE_CHUNK));
+                Integer n = tx.execute(s -> snap == null
+                        ? letters.markSnapshotsUnavailable(chunk, LetterStatus.DELETED)
+                        : letters.refreshSnapshots(chunk, snap.title(), snap.channel(), snap.thumbnailUrl(),
+                                snap.thumbnailLargeUrl(), snap.durationSeconds(), snap.embeddable(), now,
+                                LetterStatus.DELETED));
+                touched += n == null ? 0 : n;
+            }
+        }
+        return touched;
     }
 
     /**

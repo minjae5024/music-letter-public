@@ -654,6 +654,40 @@ class LifecycleIntegrationTest extends IntegrationTest {
         assertThat(snapshots.run()).isEqualTo(1);
     }
 
+    /** 회귀: 편지마다 따로 다시 받아서, 같은 노래를 담은 편지가 쌓일수록 갱신 비용(유닛)이 끝없이 늘었다. */
+    @Test
+    void 영상_정보는_영상_ID마다_한_번만_받아_그_영상을_담은_편지_전부에_넣는다() {
+        Member owner = fixtures.member("owner");
+        MusicBox first = fixtures.box(owner, "첫 박스");
+        MusicBox second = fixtures.box(fixtures.member("other"), "다른 사람 박스");
+        Letter a = fixtures.letter(fixtures.send(first, "a", "dQw4w9WgXcQ", "같은 노래 하나").letterPublicId());
+        Letter b = fixtures.letter(fixtures.send(second, "b", "dQw4w9WgXcQ", "같은 노래 둘").letterPublicId());
+        clock.advance(Duration.ofDays(20));
+        // 같은 영상이지만 아직 오래되지 않은 편지도 함께 맞춘다(다음부터는 영상 하나당 25일에 한 번).
+        Letter fresh = fixtures.letter(fixtures.send(first, "c", "dQw4w9WgXcQ", "같은 노래 셋").letterPublicId());
+        clock.advance(Duration.ofDays(6));
+        List<Collection<String>> calls = new java.util.concurrent.CopyOnWriteArrayList<>();
+        FakeYoutubeApi counting = new FakeYoutubeApi() {
+            @Override
+            public List<VideoInfo> videos(Collection<String> videoIds) {
+                calls.add(List.copyOf(videoIds));
+                return super.videos(videoIds);
+            }
+        };
+        SnapshotRefreshService byVideo = new SnapshotRefreshService(letterRepository, reportRepository, cardEvictor,
+                counting, catalog, discord, tx, clock, props);
+
+        assertThat(byVideo.run()).isEqualTo(3);
+
+        assertThat(calls).singleElement().satisfies(ids -> assertThat(ids).containsExactly("dQw4w9WgXcQ"));
+        for (Letter l : List.of(a, b, fresh)) {
+            assertThat(fixtures.letter(l.getPublicId()).getSnapshotFetchedAt()).isEqualTo(clock.instant());
+        }
+        // 다 맞췄으므로 다음 실행에서는 받을 것이 없다.
+        assertThat(byVideo.run()).isZero();
+        assertThat(calls).hasSize(1);
+    }
+
     /** 회귀: 하루 2,000통 고정 상한을 넘친 편지는 아무 알림 없이 29일째에 영상 ID가 지워졌다. */
     @Test
     void 영상_정보_갱신은_유닛_몫까지만_쓰고_다_받지_못해_지워질_편지가_남으면_알린다() {
@@ -731,11 +765,11 @@ class LifecycleIntegrationTest extends IntegrationTest {
         inbox.publish(owner.getId(), published.getId());
         Instant later = clock.instant().plus(Duration.ofDays(26));
 
-        Integer touched = tx.execute(s -> letterRepository.refreshSnapshot(deleted.getId(), "다시 온 제목", "채널", null,
-                null, 100, true, later, LetterStatus.DELETED)
-                + letterRepository.markSnapshotUnavailable(deleted.getId(), LetterStatus.DELETED));
-        Integer refreshed = tx.execute(s -> letterRepository.refreshSnapshot(published.getId(), "새 제목", "새 채널",
-                null, null, 100, true, later, LetterStatus.DELETED));
+        Integer touched = tx.execute(s -> letterRepository.refreshSnapshots(List.of(deleted.getId()), "다시 온 제목",
+                "채널", null, null, 100, true, later, LetterStatus.DELETED)
+                + letterRepository.markSnapshotsUnavailable(List.of(deleted.getId()), LetterStatus.DELETED));
+        Integer refreshed = tx.execute(s -> letterRepository.refreshSnapshots(List.of(published.getId()), "새 제목",
+                "새 채널", null, null, 100, true, later, LetterStatus.DELETED));
 
         assertThat(touched).isZero();
         Letter stillDeleted = fixtures.letter(deleted.getPublicId());
