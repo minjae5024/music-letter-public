@@ -52,6 +52,27 @@ public class SummaryService {
         this.build = build;
     }
 
+    /** 어제 유입 경로 합계와 박스를 만든 경로 위 3줄, 박스 공유 행동. */
+    private void appendSources(StringBuilder sb, LocalDate day) {
+        List<MetricsService.SourceRow> rows = metrics.sources(day, day);
+        long landing = 0, box = 0, signup = 0, created = 0;
+        for (MetricsService.SourceRow r : rows) {
+            landing += r.landing();
+            box += r.box();
+            signup += r.signup();
+            created += r.boxCreated();
+        }
+        sb.append("유입 첫 화면 ").append(landing).append(" · 박스 방문 ").append(box)
+                .append(" · 가입 ").append(signup).append(" · 박스 만들기 ").append(created).append('\n');
+        rows.stream().filter(r -> r.signup() + r.boxCreated() > 0).limit(3).forEach(r -> sb.append("- ")
+                .append(r.source().isEmpty() ? "(링크 표시 없음)" : r.source())
+                .append(r.content().isEmpty() ? "" : "/" + r.content())
+                .append(" 가입 ").append(r.signup()).append(" · 박스 ").append(r.boxCreated()).append('\n'));
+        Map<String, Long> s = metrics.shares(day, day);
+        sb.append("박스 링크 복사 ").append(s.get("link_copied")).append(" · 공유 ").append(s.get("link_shared"))
+                .append(" · 박스 카드 저장 ").append(s.get("box_cards_saved")).append('\n');
+    }
+
     public String dailySummary() {
         Instant now = clock.instant();
         LocalDate yesterday = Times.kstDate(now).minusDays(1);
@@ -63,6 +84,7 @@ public class SummaryService {
                 .append(" · 공개 ").append(y.get("letters_published"))
                 .append(" · 카드 저장 ").append(y.get("cards_saved"))
                 .append(" · 신고 ").append(y.get("reports_created")).append('\n');
+        appendSources(sb, yesterday);
         sb.append("검색 히트 ").append(y.get("search_hits")).append(" / 미스 ").append(y.get("search_misses"))
                 .append(" / 불가 ").append(y.get("search_unavailable")).append('\n');
         sb.append("오늘 쿼터 search ").append(quota.searchUsed(now)).append('/').append(props.youtube().searchDailyLimit())

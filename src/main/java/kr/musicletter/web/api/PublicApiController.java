@@ -15,6 +15,7 @@ import kr.musicletter.app.letter.SendLetterService.SendOutcome;
 import kr.musicletter.app.letter.SenderNotifyService;
 import kr.musicletter.app.music.YoutubeCatalog;
 import kr.musicletter.app.ops.EventRecorder;
+import kr.musicletter.app.ops.Utm;
 import kr.musicletter.app.report.ReportService;
 import kr.musicletter.config.MusicLetterProperties;
 import kr.musicletter.domain.EventType;
@@ -96,6 +97,9 @@ public class PublicApiController {
     /** 보내기 화면이 처음 부른다. 방문 지표를 남기고 발신자 쿠키를 발급한다. */
     @GetMapping("/api/boxes/{slug}")
     public Dtos.SendPage box(@PathVariable String slug, @AuthenticationPrincipal MemberPrincipal me,
+                             @RequestParam(name = "utm_source", required = false) String utmSource,
+                             @RequestParam(name = "utm_campaign", required = false) String utmCampaign,
+                             @RequestParam(name = "utm_content", required = false) String utmContent,
                              HttpServletRequest request, HttpServletResponse response) {
         // 쿠키 없이 되풀이하면 부를 때마다 새 발신자로 보여 Redis 키와 event_log 행이 하나씩 는다.
         // 통신사 NAT 뒤의 여러 사람이 한 IP 를 나눠 쓰므로 화면은 넉넉한 한도까지 주고, 지표는 더 낮은 한도까지만 남긴다.
@@ -112,6 +116,7 @@ public class PublicApiController {
         if ((me == null || !box.isOwnedBy(me.memberId())) && viewsThisMinute <= RECORDED_VIEWS_PER_IP_MINUTE) {
             events.recordOncePerDay(EventType.BOX_VIEW, box.getId(), sender.tokenHash(), Map.of("sealed", sealed));
             events.record(EventType.SEND_PAGE_VIEW, box.getId(), null, sender.tokenHash());
+            events.recordSource(Utm.Step.BOX, Utm.of(utmSource, utmCampaign, utmContent));
         }
         return new Dtos.SendPage(views.box(box, me), ids.uuid(), catalog.searchAvailable(),
                 YoutubeCatalog.UNAVAILABLE_MESSAGE, !sealed && box.getPublishedCount() > 0, box.isPaused(),

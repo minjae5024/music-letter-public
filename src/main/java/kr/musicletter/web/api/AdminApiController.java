@@ -413,6 +413,9 @@ public class AdminApiController {
         m.put("columns", MetricsService.COLUMNS);
         m.put("rows", metrics.dailyRows(fromDay, toDay));
         m.put("signals", metrics.signals(fromDay, toDay).stream().map(AdminApiController::signal).toList());
+        // 유입 경로(SOURCE_HIT)와 박스 주인의 공유 행동. daily_metrics 에 쌓지 않고 event_log 에서 바로 센다.
+        m.put("sources", metrics.sources(fromDay, toDay));
+        m.put("shares", metrics.shares(fromDay, toDay));
         return m;
     }
 

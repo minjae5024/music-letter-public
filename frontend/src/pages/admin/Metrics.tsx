@@ -75,6 +75,46 @@ export default function Metrics() {
       </section>
       <section className="stack">
         <h2>
+          유입 경로 <span className="small muted">(링크의 utm 값마다 첫 화면 → 박스 방문 → 가입 → 박스 만들기)</span>
+        </h2>
+        {d.sources.length === 0 ? (
+          <p className="empty">이 기간에 남은 유입 기록이 없어요.</p>
+        ) : (
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>채널</th>
+                  <th>캠페인</th>
+                  <th>게시물</th>
+                  <th className="num">첫 화면</th>
+                  <th className="num">박스 방문</th>
+                  <th className="num">가입</th>
+                  <th className="num">박스 만들기</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.sources.map((s) => (
+                  <tr key={`${s.source}|${s.campaign}|${s.content}`}>
+                    <td>{s.source || <span className="muted">표시 없음</span>}</td>
+                    <td>{s.campaign}</td>
+                    <td>{s.content}</td>
+                    <td className="num">{s.landing}</td>
+                    <td className="num">{s.box}</td>
+                    <td className="num">{s.signup}</td>
+                    <td className="num">{s.boxCreated}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="small muted">
+          박스 주인의 공유: 링크 복사 {d.shares.link_copied} · 공유 시트 {d.shares.link_shared} · 박스 카드 저장 {d.shares.box_cards_saved}
+        </p>
+      </section>
+      <section className="stack">
+        <h2>
           날짜별 <span className="small muted">(00:10에 전날 집계)</span>
         </h2>
         {d.rows.length === 0 ? (

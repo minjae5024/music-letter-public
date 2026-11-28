@@ -61,6 +61,19 @@ public class EventRecorder {
         }
     }
 
+    /**
+     * 유입 경로 한 단계를 남긴다. 어느 게시물에서 온 사람이 어디까지 갔는지 세는 데만 쓰므로
+     * 박스·회원·행위자 값을 넣지 않는다(가입·박스 만들기 단계가 회원과 이어지지 않게).
+     */
+    public void recordSource(Utm.Step step, Map<String, String> utm) {
+        Map<String, String> meta = new java.util.LinkedHashMap<>();
+        meta.put("step", step.key());
+        if (utm != null) {
+            meta.putAll(utm);
+        }
+        record(EventType.SOURCE_HIT, null, null, null, meta);
+    }
+
     public void record(EventType type, Long boxId, Long memberId, String senderTokenHash) {
         record(type, boxId, memberId, senderTokenHash, null);
     }

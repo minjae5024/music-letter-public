@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { Music2, Plus, ShieldCheck } from 'lucide-react'
 import { Emblem, Stamp } from '../components/Artwork'
 import { useSession } from '../components/Session'
+import { beacon } from '../api'
+import { utmParams } from '../attribution'
 import { StickyCta } from '../components/Ui'
 
 /** 잠금화면에 쌓인 알림 예시. 뒤에서 앞 순서. 실제 편지가 아니라 화면이 '예시'로 표시한다(가짜 편지 0). */
@@ -42,8 +44,22 @@ function useClock() {
   return now
 }
 
+/** 첫 화면 방문을 유입 단계로 한 번 센다(같은 탭에서 다시 와도 한 번). */
+function useLandingBeacon() {
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem('ml.landed')) return
+      sessionStorage.setItem('ml.landed', '1')
+    } catch {
+      // 저장소를 못 쓰면 그대로 센다
+    }
+    beacon({ type: 'SOURCE_HIT', kind: 'landing', ...utmParams() })
+  }, [])
+}
+
 export default function Home() {
   const { session } = useSession()
+  useLandingBeacon()
   const now = useClock()
   // 로그인하지 않았으면 로그인 뒤 바로 박스 만들기로 오게 한다.
   const target = session?.me ? '/me/boxes/new' : `/login?next=${encodeURIComponent('/me/boxes/new')}`

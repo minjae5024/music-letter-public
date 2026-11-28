@@ -8,6 +8,8 @@ import java.util.Map;
 import kr.musicletter.app.account.AccountService;
 import kr.musicletter.app.account.LoginIdentity;
 import kr.musicletter.app.common.Exceptions.NotFoundException;
+import kr.musicletter.app.ops.EventRecorder;
+import kr.musicletter.app.ops.Utm;
 import kr.musicletter.config.MusicLetterProperties;
 import kr.musicletter.domain.Member;
 import kr.musicletter.web.auth.LoginCompletion;
@@ -26,11 +28,14 @@ public class AuthApiController {
     private final AccountService accounts;
     private final LoginCompletion completion;
     private final MusicLetterProperties props;
+    private final EventRecorder events;
 
-    public AuthApiController(AccountService accounts, LoginCompletion completion, MusicLetterProperties props) {
+    public AuthApiController(AccountService accounts, LoginCompletion completion, MusicLetterProperties props,
+                             EventRecorder events) {
         this.accounts = accounts;
         this.completion = completion;
         this.props = props;
+        this.events = events;
     }
 
     /**
@@ -62,6 +67,7 @@ public class AuthApiController {
         Member member = accounts.signUp(pending, Dtos.flag(body.ageOver14()), Dtos.flag(body.agreeTerms()),
                 Dtos.flag(body.agreePrivacy()), useLoginEmail);
         completion.signIn(request, response, member);
+        events.recordSource(Utm.Step.SIGNUP, Utm.of(body.utmSource(), body.utmCampaign(), body.utmContent()));
         // 막 가입해 박스가 없으니, 로그인 전에 열려던 주소가 없으면 박스 만들기로 보낸다.
         return new Dtos.Next(completion.redirectTarget(request, response, "/me/boxes/new"));
     }

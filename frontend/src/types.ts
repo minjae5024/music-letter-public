@@ -316,10 +316,23 @@ export type AdminOutbox = {
   }[]
 }
 
+/** 유입 경로 한 줄(MetricsService.SourceRow). 값이 없으면 빈 문자열. */
+export type SourceRow = {
+  source: string
+  campaign: string
+  content: string
+  landing: number
+  box: number
+  signup: number
+  boxCreated: number
+}
+
 export type AdminMetrics = {
   from: string
   to: string
   columns: string[]
   rows: Record<string, string | number | null>[]
   signals: Signal[]
+  sources: SourceRow[]
+  shares: { link_copied: number; link_shared: number; box_cards_saved: number }
 }

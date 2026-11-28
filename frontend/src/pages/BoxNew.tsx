@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { CalendarClock } from 'lucide-react'
 import { api, ApiError } from '../api'
+import { currentUtm } from '../attribution'
 import { Back, Seg } from '../components/Ui'
 
 function toInput(d: Date) {
@@ -28,7 +29,7 @@ export default function BoxNew() {
     setBusy(true)
     setError('')
     try {
-      const r = await api<{ id: number }>('/api/me/boxes', { method: 'POST', body: { title, description, sealMode, sealUntil: sealMode === 'date' ? sealUntil : null } })
+      const r = await api<{ id: number }>('/api/me/boxes', { method: 'POST', body: { title, description, sealMode, sealUntil: sealMode === 'date' ? sealUntil : null, ...currentUtm() } })
       navigate(`/me/boxes/${r.id}?created=1`)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '만들지 못했어요.')

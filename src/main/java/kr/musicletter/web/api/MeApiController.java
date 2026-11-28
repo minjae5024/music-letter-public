@@ -13,6 +13,8 @@ import kr.musicletter.app.box.InboxService;
 import kr.musicletter.app.common.Exceptions;
 import kr.musicletter.app.common.Times;
 import kr.musicletter.app.notify.NotificationService;
+import kr.musicletter.app.ops.EventRecorder;
+import kr.musicletter.app.ops.Utm;
 import kr.musicletter.app.report.ReportService;
 import kr.musicletter.config.MusicLetterProperties;
 import kr.musicletter.domain.Member;
@@ -49,12 +51,14 @@ public class MeApiController {
     private final MusicLetterProperties props;
     private final LetterViews views;
     private final Hashing hashing;
+    private final EventRecorder events;
 
     public MeApiController(AccountService accounts, BoxService boxes, InboxService inbox, ReportService reports,
                            NotificationSettingsService settings, NotificationService notifications,
                            SenderIdentityService senders, MusicLetterProperties props, LetterViews views,
-                           Hashing hashing) {
+                           Hashing hashing, EventRecorder events) {
         this.hashing = hashing;
+        this.events = events;
         this.accounts = accounts;
         this.boxes = boxes;
         this.inbox = inbox;
@@ -106,6 +110,7 @@ public class MeApiController {
         }
         String senderHash = senders.resolve(request).map(SenderIdentityService.Sender::tokenHash).orElse(null);
         MusicBox box = boxes.create(me.memberId(), body.title(), body.description(), sealUntil, senderHash);
+        events.recordSource(Utm.Step.BOX_CREATED, Utm.of(body.utmSource(), body.utmCampaign(), body.utmContent()));
         return Map.of("id", box.getId(), "slug", box.getSlug());
     }
 

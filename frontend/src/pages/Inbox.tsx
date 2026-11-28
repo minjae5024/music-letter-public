@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Copy, Eye, EyeOff, Flag, Image, LockKeyhole, Settings2, Share2, Trash2 } from 'lucide-react'
-import { api, ApiError, COPY_FAILED, copyText, shareOrCopy } from '../api'
+import { api, ApiError, beacon, COPY_FAILED, copyText, shareOrCopy } from '../api'
 import type { Inbox as InboxData, Notice, Tile } from '../types'
 import { Back, Empty, Pager, Spinner } from '../components/Ui'
 import { TileGrid } from '../components/Tiles'
@@ -95,6 +95,7 @@ export default function Inbox() {
   async function copy() {
     try {
       await copyText(data!.shareUrl)
+      beacon({ type: 'BOX_SHARED', box: data!.box.slug, kind: 'copy' })
       toast('링크를 복사했어요')
     } catch {
       toast('복사하지 못했어요. 길게 눌러 복사해 주세요.', 'err')
@@ -138,6 +139,7 @@ export default function Inbox() {
             className="btn btn-sm"
             onClick={async () => {
               const r = await shareOrCopy(data.shareUrl, box.title)
+              if (r === 'shared' || r === 'copied') beacon({ type: 'BOX_SHARED', box: box.slug, kind: r === 'shared' ? 'share' : 'copy' })
               if (r === 'copied') toast('링크를 복사했어요')
               if (r === 'failed') toast(COPY_FAILED, 'err')
             }}

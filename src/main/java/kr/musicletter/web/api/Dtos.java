@@ -78,7 +78,9 @@ public final class Dtos {
     public record AdminNoteRequest(String note) {
     }
 
-    public record CreateBox(String title, String description, String sealMode, String sealUntil) {
+    /** utm 칸은 처음 들어온 링크의 유입 경로(화면이 이 탭에 저장해 둔 값). 지표에만 쓰고 박스에 붙이지 않는다. */
+    public record CreateBox(String title, String description, String sealMode, String sealUntil, String utmSource,
+                            String utmCampaign, String utmContent) {
     }
 
     public record BoxSettings(String title, String description) {
@@ -97,7 +99,8 @@ public final class Dtos {
     }
 
     /** useLoginEmail: 선택 동의. 로그인 계정의 이메일로 새 편지 알림 받기. */
-    public record SignupRequest(Boolean ageOver14, Boolean agreeTerms, Boolean agreePrivacy, Boolean useLoginEmail) {
+    public record SignupRequest(Boolean ageOver14, Boolean agreeTerms, Boolean agreePrivacy, Boolean useLoginEmail,
+                                String utmSource, String utmCampaign, String utmContent) {
     }
 
     public record DevLoginRequest(String provider, String userId, String email, Boolean emailVerified) {

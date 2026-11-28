@@ -8,6 +8,7 @@ import { useSession } from '../components/Session'
 import Turnstile from '../components/Turnstile'
 import { YoutubeIcon, YoutubeTerms } from '../components/YoutubeIcon'
 import { detectInApp, externalUrl } from '../inapp'
+import { utmParams } from '../attribution'
 import ErrorPage from './ErrorPage'
 
 type Mode = 'text' | 'search' | 'url'
@@ -93,7 +94,8 @@ export default function Send() {
   useEffect(() => () => window.clearTimeout(urlTimer.current), [])
 
   useEffect(() => {
-    api<SendPage>(`/api/boxes/${slug}`)
+    const q = new URLSearchParams(utmParams()).toString()
+    api<SendPage>(`/api/boxes/${slug}${q ? `?${q}` : ''}`)
       .then((p) => {
         setPage(p)
         setSearchOff(!p.searchAvailable)

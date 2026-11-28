@@ -161,6 +161,62 @@ public class MetricsService {
                 ratio("신고율", "신고 / 편지", reports, sent, 0.01, false));
     }
 
+    /** 유입 경로 한 줄: 채널·캠페인·게시물(utm)마다 첫 화면 → 박스 방문 → 가입 → 박스 만들기. 값이 없으면 빈 문자열. */
+    public record SourceRow(String source, String campaign, String content, long landing, long box, long signup,
+                            long boxCreated) {
+    }
+
+    static final String SOURCES_SQL = """
+            SELECT
+              COALESCE(JSON_UNQUOTE(JSON_EXTRACT(meta, '$.utm_source')), '') AS source,
+              COALESCE(JSON_UNQUOTE(JSON_EXTRACT(meta, '$.utm_campaign')), '') AS campaign,
+              COALESCE(JSON_UNQUOTE(JSON_EXTRACT(meta, '$.utm_content')), '') AS content,
+              COALESCE(SUM(JSON_UNQUOTE(JSON_EXTRACT(meta, '$.step')) = 'landing'), 0) AS landing,
+              COALESCE(SUM(JSON_UNQUOTE(JSON_EXTRACT(meta, '$.step')) = 'box'), 0) AS box,
+              COALESCE(SUM(JSON_UNQUOTE(JSON_EXTRACT(meta, '$.step')) = 'signup'), 0) AS signup,
+              COALESCE(SUM(JSON_UNQUOTE(JSON_EXTRACT(meta, '$.step')) = 'box_created'), 0) AS box_created
+            FROM event_log
+            WHERE type = 'SOURCE_HIT' AND created_at >= :from AND created_at < :to
+            GROUP BY source, campaign, content
+            ORDER BY box_created DESC, signup DESC, landing + box DESC, source, campaign, content
+            LIMIT 100
+            """;
+
+    /** KST 날짜 fromDay~toDay(둘 다 포함)의 유입 경로. 박스를 많이 만든 경로부터. */
+    public List<SourceRow> sources(LocalDate fromDay, LocalDate toDay) {
+        return jdbc.sql(SOURCES_SQL)
+                .param("from", Timestamp.from(Times.startOfKstDay(fromDay)))
+                .param("to", Timestamp.from(Times.startOfKstDay(toDay.plusDays(1))))
+                .query((rs, i) -> new SourceRow(rs.getString("source"), rs.getString("campaign"),
+                        rs.getString("content"), rs.getLong("landing"), rs.getLong("box"), rs.getLong("signup"),
+                        rs.getLong("box_created")))
+                .list();
+    }
+
+    /** 박스 주인의 공유 행동: 링크 복사·공유 시트(BOX_SHARED), 박스 카드 저장(CARD_SAVED kind=box). */
+    public Map<String, Long> shares(LocalDate fromDay, LocalDate toDay) {
+        return jdbc.sql("""
+                        SELECT
+                          COALESCE(SUM(type = 'BOX_SHARED' AND JSON_UNQUOTE(JSON_EXTRACT(meta, '$.kind')) = 'copy'), 0)
+                            AS link_copied,
+                          COALESCE(SUM(type = 'BOX_SHARED' AND JSON_UNQUOTE(JSON_EXTRACT(meta, '$.kind')) = 'share'), 0)
+                            AS link_shared,
+                          COALESCE(SUM(type = 'CARD_SAVED' AND JSON_UNQUOTE(JSON_EXTRACT(meta, '$.kind')) = 'box'), 0)
+                            AS box_cards_saved
+                        FROM event_log
+                        WHERE type IN ('BOX_SHARED', 'CARD_SAVED') AND created_at >= :from AND created_at < :to
+                        """)
+                .param("from", Timestamp.from(Times.startOfKstDay(fromDay)))
+                .param("to", Timestamp.from(Times.startOfKstDay(toDay.plusDays(1))))
+                .query((rs, i) -> {
+                    Map<String, Long> m = new LinkedHashMap<>();
+                    m.put("link_copied", rs.getLong("link_copied"));
+                    m.put("link_shared", rs.getLong("link_shared"));
+                    m.put("box_cards_saved", rs.getLong("box_cards_saved"));
+                    return m;
+                }).single();
+    }
+
     private static Signal ratio(String name, String formula, long num, long den, double threshold, boolean atLeast) {
         double v = den == 0 ? 0 : (double) num / den;
         boolean pass = den > 0 && (atLeast ? v >= threshold : v < threshold);

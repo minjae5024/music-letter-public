@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { api, ApiError } from '../api'
+import { currentUtm } from '../attribution'
 import type { SignupPending } from '../types'
 
 /** 동의를 받을 때 알리는 네 가지(목적, 항목, 보유 기간, 동의하지 않을 때). */
@@ -108,7 +109,7 @@ export default function SignupConfirm() {
     try {
       const r = await api<{ next: string }>('/api/signup/confirm', {
         method: 'POST',
-        body: { ageOver14: age, agreeTerms: terms, agreePrivacy: privacy, useLoginEmail: useLoginEmail && hasOptional },
+        body: { ageOver14: age, agreeTerms: terms, agreePrivacy: privacy, useLoginEmail: useLoginEmail && hasOptional, ...currentUtm() },
       })
       window.location.assign(r.next || '/me')
     } catch (err) {
