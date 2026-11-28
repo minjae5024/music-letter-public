@@ -6,6 +6,7 @@ import type { Sent, Tile } from '../types'
 import { Stamp } from '../components/Artwork'
 import { useSession } from '../components/Session'
 import { TileArt } from '../components/Tiles'
+import { season } from '../season'
 
 export default function Done() {
   const { slug = '' } = useParams()
@@ -15,6 +16,7 @@ export default function Done() {
   const [email, setEmail] = useState('')
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [s] = useState(() => season())
 
   if (!sent) return <Navigate to={`/b/${slug}`} replace />
   // 예전 판에서 저장해 둔 값에는 타일이 없을 수 있다.
@@ -102,9 +104,15 @@ export default function Done() {
       )}
 
       <section className="stack">
-        <p className="pitch">링크 하나 걸어 두면, 친구들이 고른 노래가 내게도 모여요.</p>
-        <Link className="btn btn-primary btn-block btn-lg" to="/me/boxes/new" onClick={() => beacon({ type: 'SEND_CTA_CLICK', box: slug, kind: 'done' })}>
-          나도 뮤직박스 만들기
+        <p className="pitch">
+          {s ? `링크 하나 걸어 두면, ${s.key === 'xmas' ? '크리스마스' : '새해 첫날'} 0시에 친구들이 고른 노래가 한꺼번에 열려요.` : '링크 하나 걸어 두면, 친구들이 고른 노래가 내게도 모여요.'}
+        </p>
+        <Link
+          className="btn btn-primary btn-block btn-lg"
+          to={s ? `/me/boxes/new?preset=${s.key}` : '/me/boxes/new'}
+          onClick={() => beacon({ type: 'SEND_CTA_CLICK', box: slug, kind: 'done' })}
+        >
+          {s ? s.invite : '나도 뮤직박스 만들기'}
         </Link>
         {sent.showSongs && (
           <Link className="btn btn-ghost btn-block" to={`/b/${slug}/songs`}>
