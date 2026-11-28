@@ -222,6 +222,9 @@ export default function Inbox() {
               </button>
             ))}
           </nav>
+          {data.justOpened && data.tiles.length > 0 && (
+            <div className="notice">박스가 열렸어요. 마음에 드는 편지를 눌러 카드로 저장하면 스토리에 올릴 수 있어요.</div>
+          )}
           {data.tiles.length === 0 ? (
             <Empty title={tab === 'all' ? '아직 편지가 없어요' : tab === 'published' ? '공개한 편지가 없어요' : '숨긴 편지가 없어요'} text={tab === 'all' ? '링크를 프로필에 걸어 보세요.' : undefined}>
               {tab === 'all' && (

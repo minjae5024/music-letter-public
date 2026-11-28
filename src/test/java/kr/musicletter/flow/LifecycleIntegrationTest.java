@@ -157,6 +157,7 @@ class LifecycleIntegrationTest extends IntegrationTest {
 
         InboxView sealed = inbox.view(owner.getId(), box.getId(), Tab.ALL, 0);
         assertThat(sealed.sealed()).isTrue();
+        assertThat(sealed.justOpened()).isFalse();
         assertThat(sealed.letters().getContent()).isEmpty();
         // 봉인 중에는 몇 통인지와 마지막 도착 시각만 준다.
         assertThat(sealed.countAll()).isEqualTo(2);
@@ -172,9 +173,14 @@ class LifecycleIntegrationTest extends IntegrationTest {
         InboxView opened = inbox.view(owner.getId(), box.getId(), Tab.ALL, 0);
         assertThat(opened.sealed()).isFalse();
         assertThat(opened.letters().getContent()).hasSize(2);
+        // 열린 지 3일 안에는 수신함이 카드 저장을 권하고, 그 뒤로는 거둔다.
+        assertThat(opened.justOpened()).isTrue();
         worker.processDue();
         assertThat(MAIL.getReceivedMessages()).singleElement()
-                .satisfies(m -> assertThat(m.getSubject()).isEqualTo("[일주일 뒤] 박스가 열렸어요"));
+                .satisfies(m -> assertThat(m.getSubject()).isEqualTo("[일주일 뒤] 박스가 열렸어요"))
+                .satisfies(m -> assertThat(String.valueOf(m.getContent())).contains("카드로 저장해 스토리에 올려 보세요"));
+        clock.advance(InboxService.JUST_OPENED.plusMinutes(1));
+        assertThat(inbox.view(owner.getId(), box.getId(), Tab.ALL, 0).justOpened()).isFalse();
     }
 
     @Test

@@ -136,6 +136,7 @@ public class MeApiController {
         b.put("suspended", box.isSuspended());
         m.put("box", b);
         m.put("sealed", view.sealed());
+        m.put("justOpened", view.justOpened());
         m.put("tab", view.tab().param());
         m.put("tiles", views.tiles(view.letters().getContent(), true, box.getSlug()));
         m.put("page", view.letters().getNumber());

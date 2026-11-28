@@ -142,6 +142,8 @@ export type Inbox = {
     suspended: boolean
   }
   sealed: boolean
+  /** 여는 날이 있던 박스가 열린 지 3일 안(수신함이 카드 저장을 권한다) */
+  justOpened: boolean
   tab: 'all' | 'published' | 'hidden'
   tiles: Tile[]
   page: number

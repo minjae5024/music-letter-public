@@ -14,6 +14,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class MessageComposer {
 
+    /** 카카오 텍스트 템플릿 한도. 넘으면 HttpKakaoApi 가 끝을 잘라 알림 설정 링크가 사라진다. */
+    static final int KAKAO_TEXT_MAX = 200;
+    /** 박스가 열렸을 때 덧붙이는 권유. 카카오 한도 안에 들어갈 때만 붙인다(긴 제목이면 뺀다). */
+    static final String OPENED_CARD_NUDGE = "\n마음에 드는 편지는 카드로 저장해 스토리에 올려 보세요.";
+
     private final MusicLetterProperties props;
 
     public MessageComposer(MusicLetterProperties props) {
@@ -70,7 +75,11 @@ public class MessageComposer {
         String box = str(p, "boxTitle");
         String link = props.absoluteUrl("/me/boxes/" + p.get("boxId"));
         String text = "[" + box + "] 박스가 열렸어요. 편지 " + p.get("letterCount") + "통을 확인해 보세요.";
-        return new Composed("[" + box + "] 박스가 열렸어요", withFooter(text, link), link, "편지 열기");
+        String body = withFooter(text + OPENED_CARD_NUDGE, link);
+        if (body.length() > KAKAO_TEXT_MAX) {
+            body = withFooter(text, link);
+        }
+        return new Composed("[" + box + "] 박스가 열렸어요", body, link, "편지 열기");
     }
 
     @SuppressWarnings("unchecked")

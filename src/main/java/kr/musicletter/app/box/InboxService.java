@@ -1,6 +1,7 @@
 package kr.musicletter.app.box;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -97,9 +98,13 @@ public class InboxService {
     }
 
     /** arrivals: 봉인 중일 때 가장 최근 도착 시각(최대 1개). */
+    /** justOpened: 여는 날이 있던 박스가 열린 지 {@link #JUST_OPENED} 안이다(수신함이 카드 저장을 권한다). */
     public record InboxView(MusicBox box, boolean sealed, Tab tab, Page<Letter> letters, List<Instant> arrivals,
-                            long countAll, long countPublished, long countHidden, long unread) {
+                            long countAll, long countPublished, long countHidden, long unread, boolean justOpened) {
     }
+
+    /** 박스가 열린 뒤 수신함이 "카드로 저장해 스토리에 올리기"를 앞세우는 기간. */
+    public static final Duration JUST_OPENED = Duration.ofDays(3);
 
     @Transactional(readOnly = true)
     public InboxView view(Long memberId, Long boxId, Tab tab, int page) {
@@ -112,11 +117,12 @@ public class InboxService {
         long unread = letters.countByBoxIdAndReadAtIsNullAndStatusIn(boxId, OPEN_STATUSES);
         if (sealed) {
             List<Instant> arrivals = letters.findArrivalTimes(boxId, LetterStatus.DELETED, PageRequest.of(0, 1));
-            return new InboxView(box, true, tab, Page.empty(), arrivals, all + hidden, published, hidden, unread);
+            return new InboxView(box, true, tab, Page.empty(), arrivals, all + hidden, published, hidden, unread, false);
         }
         Page<Letter> pageOfLetters = letters.findByBoxIdAndStatusInOrderByCreatedAtDescIdDesc(boxId, tab.statuses(),
                 PageRequest.of(Math.max(0, page), PAGE_SIZE));
-        return new InboxView(box, false, tab, pageOfLetters, List.of(), all, published, hidden, unread);
+        boolean justOpened = box.getOpenedAt() != null && box.getOpenedAt().isAfter(now.minus(JUST_OPENED));
+        return new InboxView(box, false, tab, pageOfLetters, List.of(), all, published, hidden, unread, justOpened);
     }
 
     /**
