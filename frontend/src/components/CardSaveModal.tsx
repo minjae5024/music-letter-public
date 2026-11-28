@@ -16,6 +16,8 @@ type Props = {
   shareUrl: string
   box: string
   kind: 'letter' | 'box'
+  /** 박스를 막 만들었을 때: 스토리 카드만 보이고, 스토리에 올리는 순서와 링크 복사를 함께 보인다. */
+  guide?: boolean
 }
 
 const FORMATS: { value: Format; label: string; ratio: string; path: string }[] = [
@@ -37,7 +39,7 @@ function touchDevice() {
  * 공유 시트가 없으면(일부 앱 안 브라우저) 이미지를 길게 눌러 저장하도록 안내한다.
  * iOS 는 첨부 파일 내려받기를 사진 앱이 아니라 '파일' 앱에 넣어서 스토리에 올릴 수 없다.
  */
-export default function CardSaveModal({ open, onClose, title, lead, base, shareUrl, box, kind }: Props) {
+export default function CardSaveModal({ open, onClose, title, lead, base, shareUrl, box, kind, guide = false }: Props) {
   const { toast } = useToast()
   const [format, setFormat] = useState<Format>('story')
   const [file, setFile] = useState<File | null>(null)
@@ -109,6 +111,7 @@ export default function CardSaveModal({ open, onClose, title, lead, base, shareU
           <h2>{title}</h2>
           <p className="lead">{lead}</p>
         </div>
+        {!guide && (
         <div className="card-choices compact" role="radiogroup" aria-label="카드 모양">
           {FORMATS.map((f) => (
             <button
@@ -128,6 +131,7 @@ export default function CardSaveModal({ open, onClose, title, lead, base, shareU
             </button>
           ))}
         </div>
+        )}
         <img key={src} className={`card-preview ${format}`} src={src} alt={`${current.label} 카드 미리보기`} />
         {loadFailed ? (
           <p className="notice err" role="alert">
@@ -160,6 +164,28 @@ export default function CardSaveModal({ open, onClose, title, lead, base, shareU
           <button type="button" className="btn btn-primary btn-block" disabled={!file} onClick={share}>
             {file ? '저장하기' : '준비 중…'}
           </button>
+        )}
+        {guide && (
+          <div className="story-steps">
+            <p className="label">스토리에 올리는 법</p>
+            <ol>
+              <li>위 카드를 사진에 저장해요.</li>
+              <li>인스타그램 스토리에 그 사진을 올리고, 스티커에서 '링크'를 골라요.</li>
+              <li>박스 링크를 붙여 넣어요. 친구들이 스티커를 눌러 노래를 보내요.</li>
+            </ol>
+            <button
+              type="button"
+              className="btn btn-block"
+              onClick={() =>
+                void copyLink().then((ok) => {
+                  if (ok) beacon({ type: 'BOX_SHARED', box, kind: 'copy' })
+                  toast(ok ? '박스 링크를 복사했어요.' : COPY_FAILED, ok ? 'ok' : 'err')
+                })
+              }
+            >
+              박스 링크 복사
+            </button>
+          </div>
         )}
       </div>
     </Modal>

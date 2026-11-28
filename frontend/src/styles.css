@@ -224,6 +224,11 @@ p { margin: 0; }
 .seg button { padding: 9px 8px; border: 0; border-radius: 4px; background: none; color: var(--muted); font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color 0.15s, color 0.15s; }
 .seg button.on { background: var(--accent-soft); color: var(--accent); }
 
+/* 박스를 만든 직후 카드 저장 창의 '스토리에 올리는 법' */
+.story-steps { display: grid; gap: 10px; padding-top: 4px; }
+.story-steps ol { display: grid; gap: 6px; margin: 0; padding-left: 20px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+.story-steps li::marker { color: var(--accent); font-weight: 700; }
+
 /* 만들기 화면의 시즌 박스 한 번 누르기(크리스마스·새해 0시에 열기) */
 .season-pick { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 14px 16px; border: 1px solid var(--accent-line); border-radius: var(--radius); background: var(--accent-soft); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s, background-color 0.15s; }
 .season-pick svg { flex: none; margin-top: 2px; color: var(--accent); }

@@ -26,6 +26,7 @@ export default function Inbox() {
   const [open, setOpen] = useState<Tile | null>(null)
   const [cardFor, setCardFor] = useState<Tile | null>(null)
   const [boxCardOpen, setBoxCardOpen] = useState(false)
+  const [boxCardGuide, setBoxCardGuide] = useState(false)
   const [reportFor, setReportFor] = useState<Tile | null>(null)
   const [busy, setBusy] = useState(false)
   const [title, setTitle] = useState('')
@@ -49,7 +50,9 @@ export default function Inbox() {
 
   useEffect(() => {
     if (params.get('created')) {
-      toast('뮤직박스를 만들었어요. 아래 링크를 프로필에 걸어 두세요.')
+      // 막 만든 박스: 스토리 카드와 올리는 순서를 바로 보여 준다.
+      setBoxCardGuide(true)
+      setBoxCardOpen(true)
       params.delete('created')
       setParams(params, { replace: true })
     }
@@ -369,9 +372,13 @@ export default function Inbox() {
 
       <CardSaveModal
         open={boxCardOpen}
-        onClose={() => setBoxCardOpen(false)}
-        title="박스 카드 저장"
-        lead="스토리에 올리고 링크 스티커로 박스 링크를 붙여 주세요."
+        onClose={() => {
+          setBoxCardOpen(false)
+          setBoxCardGuide(false)
+        }}
+        title={boxCardGuide ? '뮤직박스를 만들었어요' : '박스 카드 저장'}
+        lead={boxCardGuide ? '스토리에 올려 두면 친구들이 링크를 눌러 노래를 보내요.' : '스토리에 올리고 링크 스티커로 박스 링크를 붙여 주세요.'}
+        guide={boxCardGuide}
         base={`/me/boxes/${box.id}`}
         shareUrl={data.shareUrl}
         box={box.slug}
