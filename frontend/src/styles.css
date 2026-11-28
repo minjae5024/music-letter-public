@@ -434,6 +434,26 @@ p { margin: 0; }
 /* 하루의 기록 마지막 줄: 첫 화면에서 본 알림이 그대로 도착한다. 올라오는 움직임은 첫 화면 것만. */
 .day-noti { margin: 8px 0 6px -68px; animation: none; } /* 시각 칸(56px + 12px) 위까지 펼쳐 첫 화면의 알림과 같은 폭으로 */
 
+/* 시즌 판(크리스마스: 11월~이브, 새해: 12월 25~31일). 장식은 잠금화면 안에만 두고, 날짜가 지나면 season.ts 가 끈다.
+   박스 스토리 카드의 크리스마스 판과 같은 말(전구 줄·눈·포도주빛)을 쓴다. 주 버튼은 그대로 달빛 민트다. */
+.lock-screen.season-xmas { padding-top: 58px; } /* 전구 줄 아래로 시계를 내린다 */
+.lock-screen.season-xmas { background: radial-gradient(160% 55% at 10% 100%, rgba(122, 46, 58, 0.32), transparent 72%), radial-gradient(90% 55% at 100% 0%, rgba(78, 204, 163, 0.1), transparent 60%), linear-gradient(180deg, rgba(27, 32, 38, 0.35), rgba(27, 32, 38, 0.85)); }
+.lock-screen.season-newyear { background: radial-gradient(110% 60% at 50% 0%, rgba(236, 200, 119, 0.13), transparent 62%), linear-gradient(180deg, rgba(27, 32, 38, 0.35), rgba(27, 32, 38, 0.85)); }
+.lock-screen.season .lock-time, .lock-screen.season .lock-wall, .lock-screen.season .lock-stack { position: relative; z-index: 1; }
+.season-lights { position: absolute; top: 0; left: 0; right: 0; z-index: 2; pointer-events: none; }
+.season-lights svg { display: block; width: 100%; height: auto; overflow: visible; }
+.season-lights .wire { fill: none; stroke: rgba(238, 238, 238, 0.3); stroke-width: 1.4; }
+.season-lights .bulb { filter: drop-shadow(0 1px 5px currentColor); animation: bulb-glow 2.8s ease-in-out infinite alternate; }
+@keyframes bulb-glow { to { opacity: 0.55; } }
+/* 눈: 점 무늬 두 겹을 서로 다른 빠르기로 내린다(transform 만 움직인다). */
+.season-snow { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+.season-snow::before, .season-snow::after { content: ''; position: absolute; left: 0; right: 0; top: -320px; bottom: 0; background-size: 190px 320px; animation: snow-fall 24s linear infinite; }
+.season-snow::before { background-image: radial-gradient(circle at 18px 34px, rgba(238, 238, 238, 0.8) 0 1.7px, transparent 2.3px), radial-gradient(circle at 92px 118px, rgba(238, 238, 238, 0.7) 0 1.3px, transparent 1.9px), radial-gradient(circle at 150px 62px, rgba(238, 238, 238, 0.85) 0 2px, transparent 2.6px), radial-gradient(circle at 54px 210px, rgba(238, 238, 238, 0.65) 0 1.4px, transparent 2px), radial-gradient(circle at 128px 260px, rgba(238, 238, 238, 0.75) 0 1.8px, transparent 2.4px), radial-gradient(circle at 176px 180px, rgba(238, 238, 238, 0.6) 0 1.2px, transparent 1.8px); }
+.season-snow::after { background-size: 260px 320px; opacity: 0.55; animation-duration: 38s; background-image: radial-gradient(circle at 40px 80px, rgba(238, 238, 238, 0.9) 0 1px, transparent 1.6px), radial-gradient(circle at 200px 30px, rgba(238, 238, 238, 0.9) 0 1.2px, transparent 1.8px), radial-gradient(circle at 120px 190px, rgba(238, 238, 238, 0.9) 0 1px, transparent 1.6px), radial-gradient(circle at 230px 250px, rgba(238, 238, 238, 0.9) 0 1.1px, transparent 1.7px); }
+@keyframes snow-fall { to { transform: translateY(320px); } }
+.lock-art.tone-gift { background: radial-gradient(circle at 30% 25%, rgba(238, 238, 238, 0.14), transparent 50%), #6e3a44; color: #ecc877; }
+@media (prefers-reduced-motion: reduce) { .season-snow::before, .season-snow::after, .season-lights .bulb { animation: none; } }
+
 /* 첫 화면 아래: 알림을 열면 보이는 수신함(타일 벽), 하루의 기록, 마무리 */
 .sec-h { font-size: 22px; }
 .wall { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px; padding: 18px 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(27, 32, 38, 0.5); }
