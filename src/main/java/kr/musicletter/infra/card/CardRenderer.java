@@ -64,6 +64,7 @@ public class CardRenderer {
     static final String YOUTUBE_CREDIT = "YouTube";
     private static final String LETTER_KICKER = "A little letter for you";
     private static final String BOX_KICKER = "MY LITTLE MUSIC SPACE";
+    private static final String CHRISTMAS_KICKER = "MY CHRISTMAS MUSIC BOX";
     /** 박스 소개가 비었을 때 넣는 줄. */
     private static final String NO_DESCRIPTION = "노래 한 곡 보내 줘";
     /** 카드 글자에서 빈 줄은 한 줄 바꿈으로 줄인다(말풍선이 빈 줄로 커지거나 말줄임만 남지 않게). */
@@ -81,6 +82,8 @@ public class CardRenderer {
     /** E 바탕의 반짝임·달 색. */
     private static final Color SPARKLE = rgb(0xdff3ea);
     private static final Color MOON = rgb(0xe3f5ee);
+    /** 크리스마스 판에서 달 자리에 두는 별의 색(따뜻한 달빛). */
+    private static final Color STAR = rgb(0xf5e6c4);
 
     /** 편지 스토리: 메시지가 길면 이 순서로 줄여 안전 영역에 넣는다(날짜 크기·줄 높이, 메시지 크기·줄 높이). */
     private static final Fit[] STORY_FITS = {new Fit(140, 150, 40, 56), new Fit(140, 150, 36, 50),
@@ -134,9 +137,12 @@ public class CardRenderer {
                              BufferedImage thumbnail, String siteHost, boolean youtube, String dateText, int seqNo) {
     }
 
-    /** 박스 카드에 들어가는 것. thumbnails 는 최근 공개 편지의 썸네일(링크 미리보기에만 쓴다), linkText 는 "host/b/slug". */
+    /**
+     * 박스 카드에 들어가는 것. thumbnails 는 최근 공개 편지의 썸네일(링크 미리보기에만 쓴다), linkText 는 "host/b/slug".
+     * christmas 면 스토리를 크리스마스 판으로 그린다(여는 날이 12월 25일 0시인 박스). 링크 미리보기는 그대로다.
+     */
     public record BoxCard(String title, String description, int letterCount, List<BufferedImage> thumbnails,
-                          boolean sealed, String sealUntilText, String siteHost, String linkText) {
+                          boolean sealed, String sealUntilText, String siteHost, String linkText, boolean christmas) {
     }
 
     /** 편지 카드에 그릴 노래: 썸네일(유튜브일 때만) 또는 타일 그림, 바탕색, 제목·가수. */
@@ -420,7 +426,9 @@ public class CardRenderer {
         Font subFont = font(regular, 34, 0);
         List<String> sub = split(g, subFont, boxStatus(c), 888, 1, false);
         float subTop = descTop + 56 * desc.size() + 14;
-        float stickerTop = Math.max(1190, subTop + 44 + 56);
+        // 크리스마스 판 안내 줄("12월 25일 0시에 열려요 · …")은 길어 오른쪽 끝이 우표 자리까지 오므로, 글자가 길어
+        // 스티커를 밀어낼 때는 28px 더 띄운다.
+        float stickerTop = Math.max(1190, subTop + 44 + (c.christmas() ? 84 : 56));
         float shift = stickerTop - 1190;
         Area text = new Area();
         addLines(text, g, titleFont, title, 782, titleLh);
@@ -429,11 +437,15 @@ public class CardRenderer {
 
         boxSky(img, shift);
         CardArt.stars(g, 31, 80, STORY_W, STORY_H, new Rectangle2D.Float(64, 280, 952, 1290), 0.55, TEXT);
-        CardArt.twinkle(g, 150, 240, 14, SPARKLE, 0.85);
-        CardArt.twinkle(g, 690, 158, 8, SPARKLE, 0.7);
-        CardArt.twinkle(g, 110, 1472, 12, SPARKLE, 0.55);
-        CardArt.twinkle(g, 820, 1714, 14, SPARKLE, 0.6);
-        CardArt.moon(g, 874, 148, 42, MOON, 0.92);
+        if (c.christmas()) {
+            christmasSky(g, text, stickerTop);
+        } else {
+            CardArt.twinkle(g, 150, 240, 14, SPARKLE, 0.85);
+            CardArt.twinkle(g, 690, 158, 8, SPARKLE, 0.7);
+            CardArt.twinkle(g, 110, 1472, 12, SPARKLE, 0.55);
+            CardArt.twinkle(g, 820, 1714, 14, SPARKLE, 0.6);
+            CardArt.moon(g, 874, 148, 42, MOON, 0.92);
+        }
         // 엠블럼에서 우표로 이어지는 점선 꼬리(반짝임 하나). 제목·소개가 길면 글자 둘레는 비켜 그린다.
         Graphics2D tg = (Graphics2D) g.create();
         Area clear = new Area(new Rectangle2D.Float(0, 0, STORY_W, STORY_H));
@@ -452,13 +464,18 @@ public class CardRenderer {
         toneTile(g, 834, 374, 176, 99, 14, CardArt.TILES[1], 12.5, 0.75);
         toneTile(g, 818, 616, 152, 86, 12, CardArt.TILES[3], 11, 0.6);
 
-        line(g, font(semibold, 26, 5.2f), MINT, BOX_KICKER, 540, 284, 32, 888, Align.CENTER);
+        line(g, font(semibold, 26, 5.2f), MINT, c.christmas() ? CHRISTMAS_KICKER : BOX_KICKER, 540, 284, 32, 888,
+                Align.CENTER);
         CardArt.emblem(g, 270, 346, 540);
         lines(g, titleFont, TEXT, title, 540, 782, titleLh, Align.CENTER);
         lines(g, descFont, TEXT, desc, 540, descTop, 56, Align.CENTER);
         lines(g, subFont, MINT_LIGHT, sub, 540, subTop, 44, Align.CENTER);
         sticker(g, stickerTop);
-        CardArt.boxStamp(g, 836, stickerTop - 58);
+        if (c.christmas()) {
+            CardArt.giftStamp(g, 836, stickerTop - 58);
+        } else {
+            CardArt.boxStamp(g, 836, stickerTop - 58);
+        }
         Font name = font(bold, 36, -0.72f);
         wordmark(g, text(regular, c.linkText(), host(c.siteHost())), name, font(regular, 32, -0.64f), MUTED, 540,
                 baseline(g, name, 1494, 44), Align.CENTER);
@@ -475,9 +492,40 @@ public class CardRenderer {
         }
     }
 
-    /** 스토리 안내 줄: 편지 수·봉인 상태를 앞에 붙인다. */
+    /**
+     * 크리스마스 판 하늘: 달 자리에 별, 왼쪽 위·오른쪽 아래 반짝임은 눈송이로 바꾸고 눈을 내린다.
+     * 눈은 글자 묶음(text 를 감싼 네모와 둘레 40px), 머리말, 엠블럼, 빈 타일, 스티커·우표, 주소 자리를 비켜 내린다.
+     * 제목·소개가 길면 글자 묶음이 넓어져 눈이 양옆 가장자리로만 물러난다.
+     */
+    private static void christmasSky(Graphics2D g, Area text, float stickerTop) {
+        Rectangle2D words = text.getBounds2D();
+        Area avoid = new Area(new Rectangle2D.Double(words.getX() - 40, words.getY() - 28, words.getWidth() + 80,
+                words.getHeight() + 56));
+        avoid.add(new Area(new Rectangle2D.Float(300, 268, 480, 64)));
+        avoid.add(new Area(new Rectangle2D.Float(250, 340, 580, 410)));
+        avoid.add(new Area(new Rectangle2D.Float(56, 378, 230, 356)));
+        avoid.add(new Area(new Rectangle2D.Float(802, 358, 224, 360)));
+        avoid.add(new Area(new Rectangle2D.Float(170, stickerTop - 90, 800, 290)));
+        avoid.add(new Area(new Rectangle2D.Float(320, 1478, 440, 76)));
+        avoid.add(new Area(new Rectangle2D.Float(800, 66, 150, 180)));
+        for (float[] p : new float[][] {{150, 240}, {690, 158}, {110, 1472}, {820, 1714}}) {
+            avoid.add(new Area(CardArt.circle(p[0], p[1], 40)));
+        }
+        CardArt.snow(g, 25, 60, STORY_W, STORY_H, avoid, 72, 0.3, WHITE);
+        CardArt.snowflake(g, 150, 240, 20, SPARKLE, 0.85);
+        CardArt.twinkle(g, 690, 158, 8, SPARKLE, 0.7);
+        CardArt.twinkle(g, 110, 1472, 12, SPARKLE, 0.55);
+        CardArt.snowflake(g, 820, 1714, 18, SPARKLE, 0.6);
+        CardArt.christmasStar(g, 874, 148, 46, STAR, 0.95);
+    }
+
+    /** 스토리 안내 줄: 편지 수·봉인 상태를 앞에 붙인다. 크리스마스 판은 열리기 전에 "12월 25일 0시에 열려요". */
     private static String boxStatus(BoxCard c) {
         String invite = "익명으로 보내도 돼";
+        if (c.sealed() && c.christmas()) {
+            String day = c.sealUntilText() == null || c.sealUntilText().isBlank() ? "12월 25일" : c.sealUntilText();
+            return day + " 0시에 열려요 · " + invite;
+        }
         if (c.sealed()) {
             return (c.sealUntilText() == null || c.sealUntilText().isBlank() ? "열리기 전" : c.sealUntilText() + " 개봉")
                     + " · " + invite;

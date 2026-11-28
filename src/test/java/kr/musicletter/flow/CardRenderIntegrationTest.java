@@ -2,11 +2,18 @@ package kr.musicletter.flow;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import kr.musicletter.app.box.BoxService;
 import kr.musicletter.app.box.InboxService;
 import kr.musicletter.app.card.CardService;
+import kr.musicletter.app.common.Times;
 import kr.musicletter.app.ops.MlMetrics;
 import kr.musicletter.config.MusicLetterProperties;
 import kr.musicletter.domain.Letter;
@@ -51,6 +58,9 @@ class CardRenderIntegrationTest extends IntegrationTest {
     @Autowired
     InboxService inbox;
 
+    @Autowired
+    BoxService boxService;
+
     @TempDir
     Path dir;
 
@@ -75,5 +85,32 @@ class CardRenderIntegrationTest extends IntegrationTest {
         service.publicLetterCard(letter.getPublicId(), CardService.LetterFormat.OG);
         service.boxCard(box.getSlug());
         assertThat(inTransaction).hasSize(2);
+    }
+
+    @Test
+    void 여는_날을_크리스마스와_다른_날로_바꾸면_박스_스토리를_새로_그린다() throws IOException {
+        Member owner = fixtures.member("owner");
+        Instant christmas = LocalDateTime.parse("2026-12-25T00:00").atZone(Times.KST).toInstant();
+        MusicBox box = fixtures.sealedBox(owner, "크리스마스 박스", christmas);
+        CardService service = new CardService(boxes, letters, renderer, new CardCache(dir, 50_000_000), url -> null,
+                metrics, clock, props, txManager);
+
+        Path xmas = service.ownerBoxStory(owner.getId(), box.getId());
+        byte[] xmasPng = Files.readAllBytes(xmas);
+
+        // 시계가 멈춰 있어 바꾼 시각이 같은 초다: cardVersion(갱신 시각·편지 수·봉인)은 그대로지만
+        // 크리스마스 판이 아니게 되었으니 다른 캐시 파일로 보통 판을 새로 그린다(같은 파일이면 크리스마스 판이 남는다).
+        boxService.changeSeal(owner.getId(), box.getId(), christmas.minus(Duration.ofHours(1)));
+        Path plain = service.ownerBoxStory(owner.getId(), box.getId());
+        assertThat(plain).isNotEqualTo(xmas);
+        assertThat(Files.readAllBytes(plain)).isNotEqualTo(xmasPng);
+
+        // 다시 크리스마스로 바꾸면 다시 크리스마스 판(같은 그림)이다.
+        boxService.changeSeal(owner.getId(), box.getId(), christmas);
+        Path again = service.ownerBoxStory(owner.getId(), box.getId());
+        assertThat(again).isNotEqualTo(plain);
+        assertThat(Files.readAllBytes(again)).isEqualTo(xmasPng);
+        // 링크 미리보기(2:1)에는 크리스마스 판이 없다.
+        assertThat(service.ownerBoxCard(owner.getId(), box.getId()).getFileName().toString()).doesNotContain("xmas");
     }
 }

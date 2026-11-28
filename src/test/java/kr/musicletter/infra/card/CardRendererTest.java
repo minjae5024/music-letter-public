@@ -106,6 +106,11 @@ class CardRendererTest {
         stories.put("long", box(boxTitle30, desc80, 12, List.of(), false, null));
         stories.put("empty-desc", box("가을밤 플레이리스트", null, 3, List.of(), false, null));
         stories.put("sealed", box("크리스마스에 열어 볼 노래", "올해 마지막 날까지 모아 둘게", 5, List.of(), true, "12월 24일"));
+        stories.put("christmas-sealed", christmas("크리스마스 플리", "크리스마스에 같이 듣고 싶은 노래 하나", 5, true));
+        stories.put("christmas-opened", christmas("크리스마스 플리", "크리스마스에 같이 듣고 싶은 노래 하나", 12, false));
+        stories.put("christmas-long-sealed", christmas(boxTitle30, desc80, 5, true));
+        stories.put("christmas-long-opened", christmas(boxTitle30, desc80, 1234, false));
+        stories.put("christmas-empty-desc", christmas("메리 크리스마스", null, 0, true));
         Map<String, BoxCard> ogs = new LinkedHashMap<>();
         ogs.put("thumbs-4", box("가을밤 플레이리스트", "요즘 듣는 노래 하나만 알려 줘", 12, four, false, null));
         ogs.put("thumbs-1", box("가을밤 플레이리스트", "요즘 듣는 노래 하나만 알려 줘", 1, List.of(barred(summer)), false, null));
@@ -174,6 +179,27 @@ class CardRendererTest {
         BufferedImage without = renderer.boxStory(box("가을밤 플레이리스트", "요즘 듣는 노래", 4, List.of(), false, null));
         assertThat(pixels(with)).isEqualTo(pixels(without));
         assertThat(bounds(with, MAGENTA)).isNull();
+    }
+
+    @Test
+    void 크리스마스_박스_스토리도_썸네일을_받아도_그리지_않는다() {
+        BoxCard with = asChristmas(box("가을밤 플레이리스트", "요즘 듣는 노래", 4, List.of(solid(1280, 720, MAGENTA), night),
+                true, "12월 25일"));
+        BoxCard without = asChristmas(box("가을밤 플레이리스트", "요즘 듣는 노래", 4, List.of(), true, "12월 25일"));
+        BufferedImage story = renderer.boxStory(with);
+        assertThat(pixels(story)).isEqualTo(pixels(renderer.boxStory(without)));
+        assertThat(bounds(story, MAGENTA)).isNull();
+    }
+
+    @Test
+    void 크리스마스_판은_박스_스토리에만_있고_링크_미리보기는_그대로다() {
+        for (boolean sealed : new boolean[] {true, false}) {
+            BoxCard plain = box("크리스마스 플리", "같이 듣고 싶은 노래", 3, List.of(), sealed, sealed ? "12월 25일" : null);
+            BoxCard xmas = asChristmas(plain);
+            assertThat(pixels(renderer.boxStory(xmas))).as("story sealed=" + sealed)
+                    .isNotEqualTo(pixels(renderer.boxStory(plain)));
+            assertThat(pixels(renderer.boxOg(xmas))).as("og sealed=" + sealed).isEqualTo(pixels(renderer.boxOg(plain)));
+        }
     }
 
     @Test
@@ -320,7 +346,18 @@ class CardRendererTest {
 
     private static BoxCard box(String title, String desc, int count, List<BufferedImage> thumbs, boolean sealed,
                                String sealUntil) {
-        return new BoxCard(title, desc, count, thumbs, sealed, sealUntil, HOST, HOST + "/b/gtRhRVja");
+        return new BoxCard(title, desc, count, thumbs, sealed, sealUntil, HOST, HOST + "/b/gtRhRVja", false);
+    }
+
+    /** 여는 날이 12월 25일 0시인 박스(크리스마스 판). 열리기 전이면 "12월 25일". */
+    private static BoxCard christmas(String title, String desc, int count, boolean sealed) {
+        return new BoxCard(title, desc, count, List.of(), sealed, sealed ? "12월 25일" : null, HOST,
+                HOST + "/b/gtRhRVja", true);
+    }
+
+    private static BoxCard asChristmas(BoxCard c) {
+        return new BoxCard(c.title(), c.description(), c.letterCount(), c.thumbnails(), c.sealed(), c.sealUntilText(),
+                c.siteHost(), c.linkText(), true);
     }
 
     /** 칸 크기만큼 정확히 MAGENTA 이고(자르지 않음), 둥근 모서리를 뺀 안쪽에 다른 색이 하나도 없다(덮어 그리지 않음). */

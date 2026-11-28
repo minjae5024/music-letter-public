@@ -28,7 +28,8 @@ import java.util.Random;
 import java.util.function.Consumer;
 
 /**
- * 카드 그림 도구(Java2D): 팔레트, 바탕 그러데이션, 별, 잔무늬, 흐린 그림자, 유리판, 썸네일 칸, 엠블럼, 우표.
+ * 카드 그림 도구(Java2D): 팔레트, 바탕 그러데이션, 별, 잔무늬, 흐린 그림자, 유리판, 썸네일 칸, 엠블럼, 우표,
+ * 크리스마스 판의 별·눈·리본.
  * 썸네일은 picture() 로만 그린다: 통째로(contain) 넣고 모서리만 AA 가림으로 둥글게 하며, 그 위에는 아무것도 그리지 않는다.
  */
 final class CardArt {
@@ -42,6 +43,9 @@ final class CardArt {
     static final Color WHITE = Color.WHITE;
     /** 그림이 없는 자리의 타일 색. */
     static final Color[] TILES = {rgb(0x355f58), rgb(0x3e5468), rgb(0x4f4a66), rgb(0x5c4f45)};
+    /** 크리스마스 판의 리본(우표에만 쓰는 붉은색)과 그 테·매듭. */
+    static final Color RIBBON = rgb(0xc4444f);
+    static final Color RIBBON_DEEP = rgb(0x8c2a35);
 
     private static final double[] STAR_RADII = {1.1, 1.3, 1.5, 1.8, 2.1, 2.5};
     private static final double[] STAR_ALPHA = {0.3, 0.4, 0.5, 0.6, 0.75, 0.9};
@@ -225,6 +229,81 @@ final class CardArt {
         moon.subtract(new Area(circle(cx + r * 0.426, cy - r * 0.283, r * 0.905)));
         g.setColor(alpha(color, a));
         g.fill(moon);
+    }
+
+    // ───────────────────────── 크리스마스 판 ─────────────────────────
+
+    /** 크리스마스 별(달 자리): 아래 갈래가 긴 네 갈래 반짝임에 짧은 대각선 네 갈래를 겹쳐 한 번에 칠한다. */
+    static void christmasStar(Graphics2D g, double cx, double cy, double r, Color color, double a) {
+        Area star = new Area(rays(cx, cy, r, r * 0.64, r * 1.36, 0.12));
+        Area diagonal = new Area(rays(cx, cy, r * 0.4, r * 0.4, r * 0.4, 0.2));
+        diagonal.transform(AffineTransform.getRotateInstance(Math.toRadians(45), cx, cy));
+        star.add(diagonal);
+        g.setColor(alpha(color, a));
+        g.fill(star);
+    }
+
+    /** 네 갈래 반짝임(위 up, 양옆 side, 아래 down). k 는 가운데 쪽 곡선의 두께(갈래 길이 비율). */
+    private static Path2D rays(double cx, double cy, double up, double side, double down, double k) {
+        double ku = up * k;
+        double ks = side * k;
+        double kd = down * k;
+        Path2D p = new Path2D.Double();
+        p.moveTo(cx, cy - up);
+        p.curveTo(cx + ks, cy - ku, cx + ks, cy - ku, cx + side, cy);
+        p.curveTo(cx + ks, cy + kd, cx + ks, cy + kd, cx, cy + down);
+        p.curveTo(cx - ks, cy + kd, cx - ks, cy + kd, cx - side, cy);
+        p.curveTo(cx - ks, cy - ku, cx - ks, cy - ku, cx, cy - up);
+        p.closePath();
+        return p;
+    }
+
+    /** 눈송이: 여섯 갈래, 갈래마다 바깥으로 벌어진 잔가지 둘. 끝이 둥근 선 하나로 그려 겹친 곳이 진해지지 않는다. */
+    static void snowflake(Graphics2D g0, double cx, double cy, double r, Color color, double a) {
+        Path2D p = new Path2D.Double();
+        for (int i = 0; i < 6; i++) {
+            double t = Math.toRadians(90 + i * 60);
+            p.moveTo(cx, cy);
+            p.lineTo(cx + Math.cos(t) * r, cy - Math.sin(t) * r);
+            double bx = cx + Math.cos(t) * r * 0.56;
+            double by = cy - Math.sin(t) * r * 0.56;
+            for (int side = -1; side <= 1; side += 2) {
+                double u = t + side * Math.toRadians(42);
+                p.moveTo(bx, by);
+                p.lineTo(bx + Math.cos(u) * r * 0.34, by - Math.sin(u) * r * 0.34);
+            }
+        }
+        Graphics2D g = (Graphics2D) g0.create();
+        g.setColor(alpha(color, a));
+        g.setStroke(new BasicStroke((float) Math.max(1.6, r * 0.13), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.draw(p);
+        g.dispose();
+    }
+
+    /**
+     * 내리는 눈: 별보다 크고 가장자리가 부드러운 둥근 점 n개. 같은 seed 면 늘 같은 자리. avoid 와 겹치거나 다른 눈 gap
+     * 안에는 두지 않고, topBias 만큼은 위쪽 22%에 모은다. 큰 눈일수록 옅게(가까이 지나가는 눈처럼) 그린다.
+     */
+    static void snow(Graphics2D g, long seed, int n, int w, int h, Shape avoid, double gap, double topBias,
+                     Color color) {
+        Random r = new Random(seed);
+        List<Point2D> placed = new ArrayList<>();
+        for (int tries = 0; placed.size() < n && tries < n * 300; tries++) {
+            double x = 10 + r.nextDouble() * (w - 20);
+            double y = r.nextDouble() < topBias ? 10 + r.nextDouble() * (h * 0.22 - 10)
+                    : 10 + r.nextDouble() * (h - 20);
+            double rad = 2.6 + r.nextDouble() * r.nextDouble() * 5;
+            if (avoid.intersects(x - rad - 4, y - rad - 4, rad * 2 + 8, rad * 2 + 8)
+                    || placed.stream().anyMatch(p -> p.distanceSq(x, y) < gap * gap)) {
+                continue;
+            }
+            placed.add(new Point2D.Double(x, y));
+            double a = 0.85 - (rad - 2.6) / 5 * 0.4;
+            double reach = rad * 1.5;
+            g.setPaint(new RadialGradientPaint(new Point2D.Double(x, y), (float) reach, new float[] {0f, 0.55f, 1f},
+                    new Color[] {alpha(color, a), alpha(color, a * 0.85), alpha(color, 0)}));
+            g.fill(circle(x, y, reach));
+        }
     }
 
     /** 잔무늬 타일: 밝기 ±3 안의 가우스 잡음을 세 채널에 같이 더할 값(n × 0x010101)으로 둔다. */
@@ -590,6 +669,15 @@ final class CardArt {
 
     /** 박스 우표(E): 8도 기운 네모, 흰 점선 테, 민트 그러데이션 면에 음표 하나. 108×124 시안 크기. */
     static void boxStamp(Graphics2D g0, double x, double y) {
+        boxStamp(g0, x, y, false);
+    }
+
+    /** 크리스마스 판 박스 우표: 같은 우표에 붉은 리본을 선물처럼 두른다. */
+    static void giftStamp(Graphics2D g0, double x, double y) {
+        boxStamp(g0, x, y, true);
+    }
+
+    private static void boxStamp(Graphics2D g0, double x, double y, boolean ribbon) {
         double w = 108;
         double h = 124;
         Graphics2D g = (Graphics2D) g0.create();
@@ -615,7 +703,45 @@ final class CardArt {
         stem.lineTo(19, 6);
         n.draw(stem);
         n.dispose();
+        if (ribbon) {
+            ribbon(g, x, y, w, h);
+        }
         g.dispose();
+    }
+
+    /**
+     * 우표 리본: 위쪽 가로띠와 오른쪽 세로띠, 만나는 곳에 나비 매듭. 음표(가운데 x+39~68, y+43~81)는 가리지 않는다.
+     */
+    private static void ribbon(Graphics2D g, double x, double y, double w, double h) {
+        double band = 10;
+        double bx = x + w - 27;
+        double by = y + 15;
+        g.setColor(RIBBON);
+        g.fill(new Rectangle2D.Double(x, by, w, band));
+        g.fill(new Rectangle2D.Double(bx, y, band, h));
+        // 띠 가운데 옅은 결 한 줄.
+        g.setColor(alpha(WHITE, 0.18));
+        g.setStroke(new BasicStroke(1.2f));
+        g.draw(new Line2D.Double(x, by + band / 2, bx, by + band / 2));
+        g.draw(new Line2D.Double(bx + band / 2, by + band, bx + band / 2, y + h));
+        double kx = bx + band / 2;
+        double ky = by + band / 2;
+        Path2D loops = new Path2D.Double();
+        loops.moveTo(kx, ky);
+        loops.curveTo(kx - 4, ky - 30, kx - 36, ky - 24, kx, ky);
+        loops.moveTo(kx, ky);
+        loops.curveTo(kx + 4, ky - 30, kx + 36, ky - 24, kx, ky);
+        Path2D tails = new Path2D.Double();
+        tails.append(poly(kx - 2, ky + 1, kx - 13, ky + 24, kx - 7, ky + 21, kx - 3, ky + 27, kx + 3, ky + 3), false);
+        tails.append(poly(kx + 2, ky + 1, kx + 13, ky + 24, kx + 7, ky + 21, kx + 3, ky + 27, kx - 3, ky + 3), false);
+        g.setColor(RIBBON);
+        g.fill(tails);
+        g.fill(loops);
+        g.setColor(RIBBON_DEEP);
+        g.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.draw(loops);
+        g.draw(tails);
+        g.fill(round(kx - 6, ky - 5, 12, 10, 4));
     }
 
     /** 소인 물결: 반 마디 seg, 높이 amp 의 2차 곡선을 n번 이은 줄을 rows 줄(간격 gap). */

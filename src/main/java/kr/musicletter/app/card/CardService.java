@@ -5,6 +5,9 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalTime;
+import java.time.Month;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -88,9 +91,13 @@ public class CardService {
                       LetterFormat format) {
     }
 
-    /** 박스 카드 한 장을 그릴 값. thumbnailUrls 는 링크 미리보기에만 쓴다(스토리는 빈 목록). */
+    /**
+     * 박스 카드 한 장을 그릴 값. thumbnailUrls 는 링크 미리보기에만 쓴다(스토리는 빈 목록).
+     * christmas 는 스토리만 쓴다(여는 날이 12월 25일 0시인 박스, christmasOpening).
+     */
     record BoxSpec(String kind, String id, String version, List<String> thumbnailUrls, String title,
-                   String description, int letterCount, boolean sealed, String sealUntilText, String linkText) {
+                   String description, int letterCount, boolean sealed, String sealUntilText, String linkText,
+                   boolean christmas) {
     }
 
     public Path publicLetterCard(String publicId, LetterFormat format) {
@@ -172,8 +179,11 @@ public class CardService {
         Supplier<BoxSpec> load = () -> readTx.execute(s -> {
             MusicBox box = ownedPublicBox(memberId, boxId);
             Instant now = clock.instant();
-            String version = Integer.toHexString(box.cardVersion(now).hashCode());
-            return boxSpec(BOX_STORY, box, version, List.of(), box.isSealed(now));
+            boolean christmas = christmasOpening(box.getSealUntil());
+            // 크리스마스 판은 버전 끝에 표시를 붙여 보통 판과 캐시 파일을 나눈다. 여는 날을 바꾼 시각이 같은 초여서
+            // cardVersion 이 그대로여도 크리스마스 ↔ 다른 날로 바꾸면 다른 파일이 되어 새로 그린다.
+            String version = Integer.toHexString(box.cardVersion(now).hashCode()) + (christmas ? "-xmas" : "");
+            return boxSpec(BOX_STORY, box, version, List.of(), box.isSealed(now), christmas);
         });
         return renderBox(load);
     }
@@ -198,14 +208,27 @@ public class CardService {
                 urls.add(cardThumbnailUrl(l));
             }
         }
-        return boxSpec(BOX_OG, box, Integer.toHexString(version.toString().hashCode()), urls, sealed);
+        return boxSpec(BOX_OG, box, Integer.toHexString(version.toString().hashCode()), urls, sealed, false);
     }
 
-    private BoxSpec boxSpec(String kind, MusicBox box, String version, List<String> thumbnailUrls, boolean sealed) {
+    private BoxSpec boxSpec(String kind, MusicBox box, String version, List<String> thumbnailUrls, boolean sealed,
+                            boolean christmas) {
         String host = siteHost == null || siteHost.isBlank() ? "musicletter" : siteHost;
         return new BoxSpec(kind, box.getSlug(), version, thumbnailUrls, box.getTitle(), box.getDescription(),
                 box.getLetterCount(), sealed, sealed ? Times.monthDay(box.getSealUntil()) : null,
-                host + "/b/" + box.getSlug());
+                host + "/b/" + box.getSlug(), christmas);
+    }
+
+    /**
+     * 여는 날이 12월 25일 0시(KST, 해마다)인가. 크리스마스 캠페인 박스는 스토리 카드를 크리스마스 판으로 그린다.
+     * 열린 뒤에도(크리스마스에 저장한 카드도) 같은 판이다. 1분이라도 어긋나면 보통 판이다.
+     */
+    static boolean christmasOpening(Instant sealUntil) {
+        if (sealUntil == null) {
+            return false;
+        }
+        ZonedDateTime t = sealUntil.atZone(Times.KST);
+        return t.getMonth() == Month.DECEMBER && t.getDayOfMonth() == 25 && t.toLocalTime().equals(LocalTime.MIDNIGHT);
     }
 
     private Path renderBox(Supplier<BoxSpec> load) {
@@ -229,7 +252,7 @@ public class CardService {
                 }
             }
             CardRenderer.BoxCard card = new CardRenderer.BoxCard(spec.title(), spec.description(), spec.letterCount(),
-                    thumbs, spec.sealed(), spec.sealUntilText(), siteHost, spec.linkText());
+                    thumbs, spec.sealed(), spec.sealUntilText(), siteHost, spec.linkText(), spec.christmas());
             BufferedImage img = BOX_OG.equals(spec.kind()) ? renderer.boxOg(card) : renderer.boxStory(card);
             metrics.cardRendered(spec.kind(), System.nanoTime() - start);
             return img;
