@@ -46,6 +46,15 @@ final class CardArt {
     /** 크리스마스 판의 리본(우표에만 쓰는 붉은색)과 그 테·매듭. */
     static final Color RIBBON = rgb(0xc4444f);
     static final Color RIBBON_DEEP = rgb(0x8c2a35);
+    /** 크리스마스 판의 금색 리본, 호랑가시나무 잎·열매, 전구, 전나무, 밤의 눈 언덕. */
+    static final Color GOLD = rgb(0xe2b44e);
+    static final Color GOLD_DEEP = rgb(0x9a7224);
+    static final Color HOLLY = rgb(0x1d5c3e);
+    static final Color HOLLY_LIGHT = rgb(0x2f7a53);
+    static final Color BERRY = rgb(0xd8333f);
+    static final Color[] BULBS = {rgb(0xee5a5f), rgb(0xf4c95e), rgb(0x5fd08f), rgb(0xf7f1df)};
+    static final Color FIR = rgb(0x1f4a3b);
+    static final Color FIR_DEEP = rgb(0x14342a);
 
     private static final double[] STAR_RADII = {1.1, 1.3, 1.5, 1.8, 2.1, 2.5};
     private static final double[] STAR_ALPHA = {0.3, 0.4, 0.5, 0.6, 0.75, 0.9};
@@ -306,6 +315,159 @@ final class CardArt {
         }
     }
 
+    /**
+     * 전구 줄: 고리(anchors 의 x, y) 사이를 sag 만큼 처진 전선으로 잇고, 구간마다 perSpan 개의 전구를 전선에 수직으로
+     * 매단다. 색은 BULBS 차례(빨강·금색·초록·흰색)이고 구간마다 한 칸씩 밀어 같은 무늬가 되풀이되지 않게 한다.
+     * 빛 번짐 → 전선 → 전구 순으로 그려 번짐이 전선을 덮지 않는다.
+     */
+    static void garland(Graphics2D g0, double[][] anchors, double sag, int perSpan) {
+        List<double[]> bulbs = new ArrayList<>();
+        Path2D wire = new Path2D.Double();
+        wire.moveTo(anchors[0][0], anchors[0][1]);
+        for (int i = 0; i + 1 < anchors.length; i++) {
+            double x0 = anchors[i][0];
+            double y0 = anchors[i][1];
+            double x1 = anchors[i + 1][0];
+            double y1 = anchors[i + 1][1];
+            double cx = (x0 + x1) / 2;
+            double cy = (y0 + y1) / 2 + sag * 2;
+            wire.quadTo(cx, cy, x1, y1);
+            for (int k = 0; k < perSpan; k++) {
+                double t = (k + 0.5) / perSpan;
+                double u = 1 - t;
+                double px = u * u * x0 + 2 * u * t * cx + t * t * x1;
+                double py = u * u * y0 + 2 * u * t * cy + t * t * y1;
+                // 전선의 기울기(2차 곡선의 접선)만큼 돌려 전구가 전선에 수직으로 매달리게 한다.
+                double angle = Math.atan2(2 * u * (cy - y0) + 2 * t * (y1 - cy),
+                        2 * u * (cx - x0) + 2 * t * (x1 - cx));
+                bulbs.add(new double[] {px, py, angle, (bulbs.size() + i) % BULBS.length});
+            }
+        }
+        Graphics2D g = (Graphics2D) g0.create();
+        for (double[] b : bulbs) {
+            Color c = BULBS[(int) b[3]];
+            glow(g, b[0] - Math.sin(b[2]) * 26, b[1] + Math.cos(b[2]) * 26, 56, 56, c, 0.32, 1f);
+        }
+        g.setColor(alpha(rgb(0x0b0f13), 0.9));
+        g.setStroke(new BasicStroke(3.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.draw(wire);
+        for (double[] b : bulbs) {
+            Color c = BULBS[(int) b[3]];
+            Graphics2D bg = (Graphics2D) g.create();
+            bg.translate(b[0], b[1]);
+            bg.rotate(b[2]);
+            // 전구 모양은 높이 36 기준으로 그리고 1.3배로 키운다.
+            bg.scale(1.3, 1.3);
+            bg.setColor(rgb(0x3a424b));
+            bg.fill(round(-5.5, -1, 11, 10, 2));
+            Path2D bulb = new Path2D.Double();
+            bulb.moveTo(-6.5, 8);
+            bulb.curveTo(-11, 16, -9, 33, 0, 36);
+            bulb.curveTo(9, 33, 11, 16, 6.5, 8);
+            bulb.closePath();
+            bg.setColor(c);
+            bg.fill(bulb);
+            bg.setColor(alpha(WHITE, 0.6));
+            bg.fill(new Ellipse2D.Double(-5, 13, 3.6, 9));
+            bg.dispose();
+        }
+        g.dispose();
+    }
+
+    /**
+     * 선물 상자(빈 타일 자리, x, y, w, h): 타일 색 상자에 살짝 넓은 뚜껑, 가운데 세로띠와 몸통 가로띠, 뚜껑 위 나비 매듭.
+     */
+    static void gift(Graphics2D g0, double x, double y, double w, double h, double radius, Color box, Color ribbon,
+                     Color ribbonDeep) {
+        Graphics2D g = (Graphics2D) g0.create();
+        double lidH = Math.round(h * 0.28);
+        double lip = Math.round(w * 0.03);
+        float[] hsb = Color.RGBtoHSB(box.getRed(), box.getGreen(), box.getBlue(), null);
+        Color light = Color.getHSBColor(hsb[0], Math.min(1, hsb[1] * 1.15f), Math.min(1, hsb[2] * 1.3f));
+        Color dark = Color.getHSBColor(hsb[0], hsb[1], hsb[2] * 0.72f);
+        RoundRectangle2D body = round(x, y + lidH - 2, w, h - lidH + 2, radius);
+        g.setPaint(new LinearGradientPaint((float) x, (float) (y + lidH), (float) x, (float) (y + h),
+                new float[] {0f, 1f}, new Color[] {box, dark}));
+        g.fill(body);
+        RoundRectangle2D lid = round(x - lip, y, w + lip * 2, lidH, Math.min(radius, 8));
+        g.setPaint(new LinearGradientPaint((float) x, (float) y, (float) x, (float) (y + lidH), new float[] {0f, 1f},
+                new Color[] {light, box}));
+        g.fill(lid);
+        g.setColor(alpha(Color.BLACK, 0.22));
+        g.fill(new Rectangle2D.Double(x, y + lidH, w, 3));
+        double band = Math.round(w * 0.11);
+        double bx = x + (w - band) / 2;
+        double by = y + lidH + (h - lidH - band) / 2;
+        g.setColor(ribbon);
+        g.fill(new Rectangle2D.Double(bx, y, band, h));
+        g.fill(new Rectangle2D.Double(x, by, w, band));
+        g.setColor(alpha(WHITE, 0.2));
+        g.setStroke(new BasicStroke(1.5f));
+        g.draw(new Line2D.Double(bx + band * 0.3, y + 1, bx + band * 0.3, y + h - 1));
+        g.setColor(alpha(WHITE, 0.13));
+        g.draw(inset(lid, 0.75));
+        g.draw(inset(body, 0.75));
+        bow(g, x + w / 2, y + 1, w * 0.2, h * 0.3, ribbon, ribbonDeep);
+        g.dispose();
+    }
+
+    /** 나비 매듭: (kx, ky)에서 양옆 위로 고리 둘(폭 span, 높이 rise), 아래로 짧은 꼬리 둘, 가운데 매듭. */
+    private static void bow(Graphics2D g, double kx, double ky, double span, double rise, Color ribbon, Color deep) {
+        Path2D loops = new Path2D.Double();
+        loops.moveTo(kx, ky);
+        loops.curveTo(kx - span * 0.1, ky - rise * 1.45, kx - span * 1.35, ky - rise * 0.75, kx, ky);
+        loops.moveTo(kx, ky);
+        loops.curveTo(kx + span * 0.1, ky - rise * 1.45, kx + span * 1.35, ky - rise * 0.75, kx, ky);
+        double tail = rise * 0.8;
+        Path2D tails = new Path2D.Double();
+        tails.append(poly(kx - 2, ky, kx - span * 0.45, ky + tail, kx - span * 0.22, ky + tail * 0.85, kx + 2, ky + 3),
+                false);
+        tails.append(poly(kx + 2, ky, kx + span * 0.45, ky + tail, kx + span * 0.22, ky + tail * 0.85, kx - 2, ky + 3),
+                false);
+        g.setColor(ribbon);
+        g.fill(tails);
+        g.fill(loops);
+        g.setColor(deep);
+        g.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.draw(loops);
+        g.draw(tails);
+        double knot = Math.max(8, span * 0.32);
+        g.fill(round(kx - knot / 2, ky - knot * 0.4, knot, knot * 0.8, knot * 0.3));
+    }
+
+    /** 눈 덮인 전나무: 밑동 가운데 (cx, base), 높이 height. 세 단 가지 끝마다 눈이 얹히고 꼭대기에도 눈. */
+    static void fir(Graphics2D g0, double cx, double base, double height) {
+        Graphics2D g = (Graphics2D) g0.create();
+        double top = base - height;
+        double trunkW = height * 0.09;
+        g.setColor(rgb(0x2a2622));
+        g.fill(new Rectangle2D.Double(cx - trunkW / 2, base - height * 0.12, trunkW, height * 0.12));
+        double[][] tiers = {{0, 0.38, 0.2}, {0.2, 0.64, 0.29}, {0.42, 0.9, 0.38}};
+        for (double[] t : tiers) {
+            double ty = top + height * t[0];
+            double by = top + height * t[1];
+            double half = height * t[2];
+            Path2D tier = new Path2D.Double();
+            tier.moveTo(cx, ty);
+            tier.lineTo(cx + half, by);
+            tier.quadTo(cx, by - height * 0.07, cx - half, by);
+            tier.closePath();
+            g.setPaint(new LinearGradientPaint((float) cx, (float) ty, (float) cx, (float) by, new float[] {0f, 1f},
+                    new Color[] {FIR, FIR_DEEP}));
+            g.fill(tier);
+            Path2D snowLine = new Path2D.Double();
+            snowLine.moveTo(cx - half * 0.94, by - height * 0.006);
+            snowLine.quadTo(cx, by - height * 0.075, cx + half * 0.94, by - height * 0.006);
+            g.setColor(alpha(rgb(0xe6eef3), 0.85));
+            g.setStroke(new BasicStroke((float) Math.max(2.5, height * 0.03), BasicStroke.CAP_ROUND,
+                    BasicStroke.JOIN_ROUND));
+            g.draw(snowLine);
+        }
+        g.setColor(alpha(rgb(0xe6eef3), 0.9));
+        g.fill(poly(cx, top - 1, cx + height * 0.06, top + height * 0.1, cx - height * 0.06, top + height * 0.1));
+        g.dispose();
+    }
+
     /** 잔무늬 타일: 밝기 ±3 안의 가우스 잡음을 세 채널에 같이 더할 값(n × 0x010101)으로 둔다. */
     private static int[] grainTile() {
         Random r = new Random(7);
@@ -542,6 +704,15 @@ final class CardArt {
 
     /** 엠블럼(레코드 + 열린 편지 봉투). 시안 SVG(viewBox 0 0 220 156)를 옮겼다. (x, y)에서 폭 w. */
     static void emblem(Graphics2D g0, double x, double y, double w) {
+        emblem(g0, x, y, w, false);
+    }
+
+    /** 크리스마스 판 엠블럼: 같은 엠블럼의 봉인 양옆으로 호랑가시나무 잎 둘, 봉인 위에 빨간 열매 셋. */
+    static void hollyEmblem(Graphics2D g0, double x, double y, double w) {
+        emblem(g0, x, y, w, true);
+    }
+
+    private static void emblem(Graphics2D g0, double x, double y, double w, boolean holly) {
         Graphics2D g = (Graphics2D) g0.create();
         g.translate(x, y);
         g.scale(w / 220, w / 220);
@@ -600,6 +771,11 @@ final class CardArt {
         g.draw(new Line2D.Double(157, 130, 110, 90));
         g.setColor(rgb(0x7fc7ab));
         g.fill(poly(34, 131, 95, 89, 157, 131));
+        if (holly) {
+            // 잎은 덮개 두 변을 따라 봉인 뒤에서 뻗는다.
+            hollyLeaf(g, 96, 104, -150, 34, 13);
+            hollyLeaf(g, 96, 104, -30, 34, 13);
+        }
         g.setColor(rgb(0x1f4a3c));
         g.fill(circle(96, 108, 10));
         Path2D heart = new Path2D.Double();
@@ -611,6 +787,47 @@ final class CardArt {
         heart.closePath();
         g.setColor(rgb(0xb5e6d1));
         g.fill(heart);
+        if (holly) {
+            for (double[] b : new double[][] {{89.5, 97.5}, {102.5, 97.5}, {96, 93}}) {
+                g.setColor(BERRY);
+                g.fill(circle(b[0], b[1], 4.4));
+                g.setColor(alpha(rgb(0x7a1620), 0.9));
+                g.setStroke(new BasicStroke(0.6f));
+                g.draw(circle(b[0], b[1], 4.4));
+                g.setColor(alpha(WHITE, 0.7));
+                g.fill(circle(b[0] - 1.4, b[1] - 1.5, 1.1));
+            }
+        }
+        g.dispose();
+    }
+
+    /** 호랑가시나무 잎: (x, y)에서 deg 방향으로 길이 len, 폭 wide. 가장자리에 가시 셋씩, 가운데 잎맥. */
+    private static void hollyLeaf(Graphics2D g0, double x, double y, double deg, double len, double wide) {
+        Graphics2D g = (Graphics2D) g0.create();
+        g.translate(x, y);
+        g.rotate(Math.toRadians(deg));
+        double h = wide / 2;
+        Path2D leaf = new Path2D.Double();
+        leaf.moveTo(0, 0);
+        // 위쪽 가장자리: 가시 끝(뾰족) → 오목한 사이를 세 번.
+        leaf.lineTo(len * 0.16, -h * 0.95);
+        leaf.quadTo(len * 0.27, -h * 0.45, len * 0.4, -h * 1.05);
+        leaf.quadTo(len * 0.52, -h * 0.5, len * 0.66, -h * 1.0);
+        leaf.quadTo(len * 0.77, -h * 0.4, len * 0.86, -h * 0.75);
+        leaf.lineTo(len, 0);
+        leaf.lineTo(len * 0.86, h * 0.75);
+        leaf.quadTo(len * 0.77, h * 0.4, len * 0.66, h * 1.0);
+        leaf.quadTo(len * 0.52, h * 0.5, len * 0.4, h * 1.05);
+        leaf.quadTo(len * 0.27, h * 0.45, len * 0.16, h * 0.95);
+        leaf.closePath();
+        g.setPaint(new LinearGradientPaint(0, (float) -h, 0, (float) h, new float[] {0f, 1f},
+                new Color[] {HOLLY_LIGHT, HOLLY}));
+        g.fill(leaf);
+        g.setColor(rgb(0x0f3324));
+        g.setStroke(new BasicStroke(0.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.draw(leaf);
+        g.setColor(alpha(rgb(0x8fd6ae), 0.6));
+        g.draw(new Line2D.Double(len * 0.08, 0, len * 0.9, 0));
         g.dispose();
     }
 

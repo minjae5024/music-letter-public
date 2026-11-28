@@ -84,6 +84,11 @@ public class CardRenderer {
     private static final Color MOON = rgb(0xe3f5ee);
     /** 크리스마스 판에서 달 자리에 두는 별의 색(따뜻한 달빛). */
     private static final Color STAR = rgb(0xf5e6c4);
+    /** E 바탕 왼쪽 아래 빛. 크리스마스 판은 같은 자리를 포도주색으로 바꿔 청록 빛과 초록·빨강 짝을 만든다. */
+    private static final Color NIGHT_BLUE = new Color(62, 84, 104);
+    private static final Color WINE = new Color(110, 44, 58);
+    /** 크리스마스 판 머리말 색(밤 바탕 위 대비 9:1 이상). */
+    private static final Color CHRISTMAS_GOLD = rgb(0xecc877);
 
     /** 편지 스토리: 메시지가 길면 이 순서로 줄여 안전 영역에 넣는다(날짜 크기·줄 높이, 메시지 크기·줄 높이). */
     private static final Fit[] STORY_FITS = {new Fit(140, 150, 40, 56), new Fit(140, 150, 36, 50),
@@ -435,7 +440,7 @@ public class CardRenderer {
         addLines(text, g, descFont, desc, descTop, 56);
         addLines(text, g, subFont, sub, subTop, 44);
 
-        boxSky(img, shift);
+        boxSky(img, shift, c.christmas() ? WINE : NIGHT_BLUE);
         CardArt.stars(g, 31, 80, STORY_W, STORY_H, new Rectangle2D.Float(64, 280, 952, 1290), 0.55, TEXT);
         if (c.christmas()) {
             christmasSky(g, text, stickerTop);
@@ -459,14 +464,22 @@ public class CardRenderer {
         tg.draw(trail);
         CardArt.twinkle(tg, 960, 1052 + shift, 12, SPARKLE, 0.6);
         tg.dispose();
-        toneTile(g, 72, 394, 176, 99, 14, CardArt.TILES[0], 12.5, 0.75);
-        toneTile(g, 126, 636, 144, 81, 12, CardArt.TILES[2], 10.5, 0.6);
-        toneTile(g, 834, 374, 176, 99, 14, CardArt.TILES[1], 12.5, 0.75);
-        toneTile(g, 818, 616, 152, 86, 12, CardArt.TILES[3], 11, 0.6);
-
-        line(g, font(semibold, 26, 5.2f), MINT, c.christmas() ? CHRISTMAS_KICKER : BOX_KICKER, 540, 284, 32, 888,
-                Align.CENTER);
-        CardArt.emblem(g, 270, 346, 540);
+        if (c.christmas()) {
+            // 빈 타일 넷은 같은 자리·같은 색의 선물 상자로(빨강·금색 리본을 엇갈려).
+            CardArt.gift(g, 72, 394, 176, 99, 12, CardArt.TILES[0], CardArt.RIBBON, CardArt.RIBBON_DEEP);
+            CardArt.gift(g, 126, 636, 144, 81, 10, CardArt.TILES[2], CardArt.GOLD, CardArt.GOLD_DEEP);
+            CardArt.gift(g, 834, 374, 176, 99, 12, CardArt.TILES[1], CardArt.GOLD, CardArt.GOLD_DEEP);
+            CardArt.gift(g, 818, 616, 152, 86, 10, CardArt.TILES[3], CardArt.RIBBON, CardArt.RIBBON_DEEP);
+            line(g, font(semibold, 26, 5.2f), CHRISTMAS_GOLD, CHRISTMAS_KICKER, 540, 284, 32, 888, Align.CENTER);
+            CardArt.hollyEmblem(g, 270, 346, 540);
+        } else {
+            toneTile(g, 72, 394, 176, 99, 14, CardArt.TILES[0], 12.5, 0.75);
+            toneTile(g, 126, 636, 144, 81, 12, CardArt.TILES[2], 10.5, 0.6);
+            toneTile(g, 834, 374, 176, 99, 14, CardArt.TILES[1], 12.5, 0.75);
+            toneTile(g, 818, 616, 152, 86, 12, CardArt.TILES[3], 11, 0.6);
+            line(g, font(semibold, 26, 5.2f), MINT, BOX_KICKER, 540, 284, 32, 888, Align.CENTER);
+            CardArt.emblem(g, 270, 346, 540);
+        }
         lines(g, titleFont, TEXT, title, 540, 782, titleLh, Align.CENTER);
         lines(g, descFont, TEXT, desc, 540, descTop, 56, Align.CENTER);
         lines(g, subFont, MINT_LIGHT, sub, 540, subTop, 44, Align.CENTER);
@@ -493,30 +506,66 @@ public class CardRenderer {
     }
 
     /**
-     * 크리스마스 판 하늘: 달 자리에 별, 왼쪽 위·오른쪽 아래 반짝임은 눈송이로 바꾸고 눈을 내린다.
-     * 눈은 글자 묶음(text 를 감싼 네모와 둘레 40px), 머리말, 엠블럼, 빈 타일, 스티커·우표, 주소 자리를 비켜 내린다.
-     * 제목·소개가 길면 글자 묶음이 넓어져 눈이 양옆 가장자리로만 물러난다.
+     * 크리스마스 판 하늘(뒤에서 앞으로): 눈 덮인 언덕 두 겹과 전나무, 내리는 눈, 눈송이, 달 자리의 별, 맨 위 전구 줄.
+     * 언덕·나무는 주소(1494~1538) 아래에만 있다. 눈은 글자 묶음(text 를 감싼 네모와 둘레 40px), 머리말, 엠블럼,
+     * 선물 상자, 스티커·우표, 주소, 전구 줄 자리를 비켜 내린다. 제목·소개가 길면 눈이 양옆 가장자리로만 물러난다.
      */
     private static void christmasSky(Graphics2D g, Area text, float stickerTop) {
+        snowyHills(g);
         Rectangle2D words = text.getBounds2D();
         Area avoid = new Area(new Rectangle2D.Double(words.getX() - 40, words.getY() - 28, words.getWidth() + 80,
                 words.getHeight() + 56));
         avoid.add(new Area(new Rectangle2D.Float(300, 268, 480, 64)));
         avoid.add(new Area(new Rectangle2D.Float(250, 340, 580, 410)));
-        avoid.add(new Area(new Rectangle2D.Float(56, 378, 230, 356)));
-        avoid.add(new Area(new Rectangle2D.Float(802, 358, 224, 360)));
+        avoid.add(new Area(new Rectangle2D.Float(56, 344, 230, 390)));
+        avoid.add(new Area(new Rectangle2D.Float(802, 324, 224, 394)));
         avoid.add(new Area(new Rectangle2D.Float(170, stickerTop - 90, 800, 290)));
         avoid.add(new Area(new Rectangle2D.Float(320, 1478, 440, 76)));
-        avoid.add(new Area(new Rectangle2D.Float(800, 66, 150, 180)));
-        for (float[] p : new float[][] {{150, 240}, {690, 158}, {110, 1472}, {820, 1714}}) {
+        avoid.add(new Area(new Rectangle2D.Float(800, 100, 150, 160)));
+        avoid.add(new Area(new Rectangle2D.Float(0, 0, STORY_W, 150)));
+        for (float[] p : new float[][] {{150, 240}, {690, 170}, {60, 1400}}) {
             avoid.add(new Area(CardArt.circle(p[0], p[1], 40)));
         }
         CardArt.snow(g, 25, 60, STORY_W, STORY_H, avoid, 72, 0.3, WHITE);
         CardArt.snowflake(g, 150, 240, 20, SPARKLE, 0.85);
-        CardArt.twinkle(g, 690, 158, 8, SPARKLE, 0.7);
-        CardArt.twinkle(g, 110, 1472, 12, SPARKLE, 0.55);
-        CardArt.snowflake(g, 820, 1714, 18, SPARKLE, 0.6);
-        CardArt.christmasStar(g, 874, 148, 46, STAR, 0.95);
+        CardArt.twinkle(g, 690, 170, 8, SPARKLE, 0.7);
+        CardArt.snowflake(g, 60, 1400, 16, SPARKLE, 0.6);
+        CardArt.christmasStar(g, 874, 176, 44, STAR, 0.95);
+        CardArt.garland(g, new double[][] {{-40, 12}, {250, 18}, {540, 10}, {830, 18}, {1120, 12}}, 58, 4);
+    }
+
+    /** 크리스마스 판 바닥: 어두운 뒤 언덕 위에 전나무, 달빛 받은 앞 언덕. 언덕 위 테두리에 눈빛 선. */
+    private static void snowyHills(Graphics2D g) {
+        Path2D backRidge = new Path2D.Double();
+        backRidge.moveTo(0, 1660);
+        backRidge.curveTo(170, 1610, 360, 1630, 520, 1690);
+        backRidge.curveTo(680, 1750, 860, 1600, 1080, 1640);
+        hill(g, backRidge, rgb(0x34414e), rgb(0x1d242c), 0.3);
+        CardArt.fir(g, 132, 1650, 176);
+        CardArt.fir(g, 242, 1666, 112);
+        CardArt.fir(g, 944, 1640, 186);
+        CardArt.fir(g, 1040, 1652, 124);
+        CardArt.fir(g, 836, 1676, 96);
+        Path2D frontRidge = new Path2D.Double();
+        frontRidge.moveTo(0, 1790);
+        frontRidge.curveTo(240, 1720, 450, 1745, 620, 1790);
+        frontRidge.curveTo(790, 1835, 940, 1745, 1080, 1755);
+        hill(g, frontRidge, rgb(0x758b9e), rgb(0x394552), 0.7);
+    }
+
+    /** 언덕 하나: ridge(왼쪽 끝 → 오른쪽 끝) 아래를 top → bottom 그러데이션으로 칠하고, 테두리에 흰 선(ridgeAlpha). */
+    private static void hill(Graphics2D g, Path2D ridge, Color top, Color bottom, double ridgeAlpha) {
+        Path2D fill = new Path2D.Double(ridge);
+        fill.lineTo(STORY_W, STORY_H);
+        fill.lineTo(0, STORY_H);
+        fill.closePath();
+        Rectangle2D b = ridge.getBounds2D();
+        g.setPaint(new LinearGradientPaint(0, (float) b.getMinY(), 0, STORY_H, new float[] {0f, 1f},
+                new Color[] {top, bottom}));
+        g.fill(fill);
+        g.setColor(alpha(WHITE, ridgeAlpha));
+        g.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.draw(ridge);
     }
 
     /** 스토리 안내 줄: 편지 수·봉인 상태를 앞에 붙인다. 크리스마스 판은 열리기 전에 "12월 25일 0시에 열려요". */
@@ -567,10 +616,14 @@ public class CardRenderer {
 
     /** E 바탕: 밤색 세로 그러데이션 위에 파랑·청록·민트 빛. shift 는 스토리 아래쪽 민트 빛을 스티커와 함께 내린다. */
     private static void boxSky(BufferedImage img, float shift) {
+        boxSky(img, shift, NIGHT_BLUE);
+    }
+
+    /** blue 는 왼쪽 아래 빛의 색(크리스마스 판은 포도주색). */
+    private static void boxSky(BufferedImage img, float shift, Color blue) {
         int w = img.getWidth();
         int h = img.getHeight();
         CardArt.field(img, f -> {
-            Color blue = new Color(62, 84, 104);
             Color teal = new Color(53, 95, 88);
             float[] two = {0f, 1f};
             if (h > w) {
