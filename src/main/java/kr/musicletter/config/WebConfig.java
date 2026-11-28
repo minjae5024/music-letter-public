@@ -69,6 +69,6 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new MemberActivityInterceptor(accounts, memberSessions, clock))
-                .excludePathPatterns("/assets/**", "/fonts/**", "/favicon.svg", "/healthz", "/cards/**");
+                .excludePathPatterns("/assets/**", "/fonts/**", "/favicon.svg", "/apple-touch-icon.png", "/healthz", "/cards/**");
     }
 }

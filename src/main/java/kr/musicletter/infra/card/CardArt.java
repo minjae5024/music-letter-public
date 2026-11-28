@@ -856,12 +856,60 @@ final class CardArt {
         g.dispose();
     }
 
-    /** 앱 아이콘: 민트 둥근 네모에 짙은 이음표. */
+    private static final Color ICON_INK = rgb(0x232931);
+    private static final Color ICON_PAPER = rgb(0xFFF6E6);
+    private static final Color ICON_CHEEK = rgb(0xF4A6A0);
+
+    /**
+     * 앱 아이콘 A1 "편지 친구": 민트 둥근 네모 위에 웃는 크림 봉투와 음표. 화면의 파비콘(frontend/public/favicon.svg)과
+     * 같은 그림을 1024 칸 좌표 그대로 옮겼다.
+     */
     static void appIcon(Graphics2D g, double x, double y, double size) {
-        g.setColor(MINT);
-        g.fill(round(x, y, size, size, size / 4));
-        double glyph = size * 30 / 48;
-        noteIcon(g, x + (size - glyph) / 2, y + (size - glyph) / 2, glyph, INK, 2.2f);
+        Graphics2D t = (Graphics2D) g.create();
+        t.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        t.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+        t.translate(x, y);
+        t.scale(size / 1024, size / 1024);
+        t.setColor(MINT);
+        t.fill(new RoundRectangle2D.Double(0, 0, 1024, 1024, 448, 448));
+        // 봉투 뒤로 솟은 음표(줄기·깃발·머리)
+        t.setColor(ICON_INK);
+        AffineTransform note = AffineTransform.getTranslateInstance(604, 350);
+        t.fill(note.createTransformedShape(new RoundRectangle2D.Double(32, -180, 28, 190, 20, 20)));
+        Path2D flag = new Path2D.Double();
+        flag.moveTo(60, -178);
+        flag.curveTo(136, -154, 168, -98, 140, -28);
+        flag.curveTo(128, -80, 96, -100, 60, -102);
+        flag.closePath();
+        t.fill(note.createTransformedShape(flag));
+        AffineTransform head = new AffineTransform(note);
+        head.rotate(Math.toRadians(-22));
+        t.fill(head.createTransformedShape(new Ellipse2D.Double(-62, 2 - 48, 124, 96)));
+        // 봉투: 아래로 비낀 그림자, 크림 몸통과 짙은 테두리, 덮개 선
+        t.fill(new RoundRectangle2D.Double(230, 354, 600, 420, 112, 112));
+        RoundRectangle2D body = new RoundRectangle2D.Double(212, 332, 600, 420, 112, 112);
+        t.setColor(ICON_PAPER);
+        t.fill(body);
+        t.setColor(ICON_INK);
+        t.setStroke(new BasicStroke(26, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        t.draw(body);
+        Path2D flap = new Path2D.Double();
+        flap.moveTo(240, 362);
+        flap.lineTo(512, 556);
+        flap.lineTo(784, 362);
+        t.draw(flap);
+        // 얼굴: 눈 둘, 웃는 입, 볼
+        t.fill(new Ellipse2D.Double(436 - 27, 622 - 27, 54, 54));
+        t.fill(new Ellipse2D.Double(588 - 27, 622 - 27, 54, 54));
+        Path2D smile = new Path2D.Double();
+        smile.moveTo(478, 668);
+        smile.quadTo(512, 700, 546, 668);
+        t.setStroke(new BasicStroke(18, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        t.draw(smile);
+        t.setColor(ICON_CHEEK);
+        t.fill(new Ellipse2D.Double(380 - 34, 672 - 20, 68, 40));
+        t.fill(new Ellipse2D.Double(644 - 34, 672 - 20, 68, 40));
+        t.dispose();
     }
 
     /** 편지 우표(D): 9도 기운 둥근 네모, 민트 점선 테와 안쪽 가는 테, 가운데 이음표. 96×114 시안 기준 비율. */

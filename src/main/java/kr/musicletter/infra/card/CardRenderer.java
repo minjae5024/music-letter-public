@@ -56,8 +56,8 @@ public class CardRenderer {
     public static final int OG_H = 600;
     public static final int STORY_W = 1080;
     public static final int STORY_H = 1920;
-    /** 그림 배치를 바꾸면 올린다(캐시 파일 이름에 들어간다). 6: 별명 뒤 "(별명)" 표시. */
-    public static final int LAYOUT = 6;
+    /** 그림 배치를 바꾸면 올린다(캐시 파일 이름에 들어간다). 6: 별명 뒤 "(별명)" 표시. 7: 편지 카드의 앱 아이콘을 A1 편지 친구로. */
+    public static final int LAYOUT = 7;
     /** 보낸 사람 별명 뒤에 붙이는 작은 표시. 화면의 편지 타일과 같은 말이다. */
     static final String NICKNAME_TAG = "(별명)";
 

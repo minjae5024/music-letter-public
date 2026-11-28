@@ -133,7 +133,7 @@ class WebIntegrationTest extends IntegrationTest {
     @Test
     void 공개_페이지와_정책_페이지() throws Exception {
         for (String path : new String[] {"/p/terms", "/p/privacy", "/p/report", "/report", "/login", "/robots.txt",
-                "/favicon.svg", "/healthz"}) {
+                "/favicon.svg", "/apple-touch-icon.png", "/healthz"}) {
             mvc.perform(get(path)).andExpect(status().isOk());
         }
         mvc.perform(get("/healthz")).andExpect(jsonPath("$.db").value("ok")).andExpect(jsonPath("$.redis").value("ok"));

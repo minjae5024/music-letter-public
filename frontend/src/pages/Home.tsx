@@ -6,6 +6,7 @@ import { useSession } from '../components/Session'
 import { beacon } from '../api'
 import { utmParams } from '../attribution'
 import { StickyCta } from '../components/Ui'
+import { AppIcon } from '../components/AppIcon'
 import { season, type Season } from '../season'
 
 type Notice = { tone: string; initial: string; song: string; from: string; when: string; gift?: boolean }
@@ -210,6 +211,7 @@ export default function Home() {
               </span>
               <span className="lock-body">
                 <span className="lock-app">
+                  <AppIcon size={14} />
                   Music Letter
                   {i === notices.length - 1 && <span className="noti-tag">예시</span>}
                 </span>
@@ -290,7 +292,10 @@ export default function Home() {
                   <div className="lock-noti day-noti" aria-hidden="true">
                     <span className={`lock-art ${d.arrived.tone}`}>{d.arrived.gift ? <Gift size={22} /> : d.arrived.initial}</span>
                     <span className="lock-body">
-                      <span className="lock-app">Music Letter</span>
+                      <span className="lock-app">
+                        <AppIcon size={14} />
+                        Music Letter
+                      </span>
                       <span className="lock-song">{d.arrived.song}</span>
                       <span className="lock-from">{sl ? d.arrived.from : '익명이 보냈어요'}</span>
                     </span>

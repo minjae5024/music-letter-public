@@ -94,6 +94,7 @@ public class AccessLogFilter extends OncePerRequestFilter {
 
     static boolean quiet(String uri) {
         return uri.equals("/healthz") || uri.startsWith("/assets/") || uri.startsWith("/css/") || uri.startsWith("/js/") || uri.startsWith("/fonts/")
-                || uri.startsWith("/img/") || uri.equals("/favicon.svg") || uri.equals("/favicon.ico");
+                || uri.startsWith("/img/") || uri.equals("/favicon.svg") || uri.equals("/favicon.ico")
+                || uri.equals("/apple-touch-icon.png");
     }
 }

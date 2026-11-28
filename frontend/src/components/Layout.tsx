@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Music2 } from 'lucide-react'
+import { AppIcon } from './AppIcon'
 import { useSession } from './Session'
 import { useToast } from './Toast'
 import { Sky } from './Artwork'
@@ -55,7 +55,7 @@ export default function Layout() {
       <header className="topbar">
         <div className={`wrap bar${isAdmin ? ' wrap-wide' : ''}`}>
           <Link className="brand" to="/" aria-label="Music Letter 처음으로">
-            <Music2 size={20} />
+            <AppIcon size={26} />
             <span>
               musicletter<span className="dot">.</span>
             </span>
