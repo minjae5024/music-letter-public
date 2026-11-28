@@ -88,7 +88,7 @@ class CardRenderIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    void 여는_날을_크리스마스와_다른_날로_바꾸면_박스_스토리를_새로_그린다() throws IOException {
+    void 여는_날을_크리스마스와_다른_날이나_다른_시각으로_바꾸면_박스_스토리를_새로_그린다() throws IOException {
         Member owner = fixtures.member("owner");
         Instant christmas = LocalDateTime.parse("2026-12-25T00:00").atZone(Times.KST).toInstant();
         MusicBox box = fixtures.sealedBox(owner, "크리스마스 박스", christmas);
@@ -100,7 +100,7 @@ class CardRenderIntegrationTest extends IntegrationTest {
 
         // 시계가 멈춰 있어 바꾼 시각이 같은 초다: cardVersion(갱신 시각·편지 수·봉인)은 그대로지만
         // 크리스마스 판이 아니게 되었으니 다른 캐시 파일로 보통 판을 새로 그린다(같은 파일이면 크리스마스 판이 남는다).
-        boxService.changeSeal(owner.getId(), box.getId(), christmas.minus(Duration.ofHours(1)));
+        boxService.changeSeal(owner.getId(), box.getId(), christmas.minus(Duration.ofHours(25)));
         Path plain = service.ownerBoxStory(owner.getId(), box.getId());
         assertThat(plain).isNotEqualTo(xmas);
         assertThat(Files.readAllBytes(plain)).isNotEqualTo(xmasPng);
@@ -110,6 +110,13 @@ class CardRenderIntegrationTest extends IntegrationTest {
         Path again = service.ownerBoxStory(owner.getId(), box.getId());
         assertThat(again).isNotEqualTo(plain);
         assertThat(Files.readAllBytes(again)).isEqualTo(xmasPng);
+
+        // 이브 저녁 8시도 크리스마스 판이지만 카드에 적힌 여는 시각이 달라, 같은 초에 바꿔도 다른 파일로 새로 그린다.
+        boxService.changeSeal(owner.getId(), box.getId(), christmas.minus(Duration.ofHours(4)));
+        Path eve = service.ownerBoxStory(owner.getId(), box.getId());
+        assertThat(eve).isNotEqualTo(again);
+        assertThat(eve.getFileName().toString()).contains("xmas");
+        assertThat(Files.readAllBytes(eve)).isNotEqualTo(xmasPng);
         // 링크 미리보기(2:1)에는 크리스마스 판이 없다.
         assertThat(service.ownerBoxCard(owner.getId(), box.getId()).getFileName().toString()).doesNotContain("xmas");
     }

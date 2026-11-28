@@ -105,7 +105,7 @@ export default function Done() {
 
       <section className="stack">
         <p className="pitch">
-          {s ? `링크 하나 걸어 두면, ${s.key === 'xmas' ? '크리스마스' : '새해 첫날'} 0시에 친구들이 고른 노래가 한꺼번에 열려요.` : '링크 하나 걸어 두면, 친구들이 고른 노래가 내게도 모여요.'}
+          {s ? s.pitch : '링크 하나 걸어 두면, 친구들이 고른 노래가 내게도 모여요.'}
         </p>
         <Link
           className="btn btn-primary btn-block btn-lg"

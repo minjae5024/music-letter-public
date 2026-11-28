@@ -39,6 +39,23 @@ public final class Times {
         return t == null ? "" : MONTH_DAY.format(t.atZone(KST));
     }
 
+    /** 말로 하는 시각(KST): "0시", "새벽 2시", "오전 9시", "낮 12시", "오후 3시", "저녁 8시", "밤 11시 30분". */
+    public static String spokenTime(Instant t) {
+        if (t == null) {
+            return "";
+        }
+        LocalDateTime k = LocalDateTime.ofInstant(t, KST);
+        int h = k.getHour();
+        String hour = h == 0 ? "0시"
+                : h < 6 ? "새벽 " + h + "시"
+                : h < 12 ? "오전 " + h + "시"
+                : h == 12 ? "낮 12시"
+                : h < 18 ? "오후 " + (h - 12) + "시"
+                : h < 21 ? "저녁 " + (h - 12) + "시"
+                : "밤 " + (h - 12) + "시";
+        return k.getMinute() == 0 ? hour : hour + " " + k.getMinute() + "분";
+    }
+
     /** "방금", "5분 전", "3시간 전", "어제", "10월 5일". */
     public static String relative(Instant t, Instant now) {
         if (t == null) {

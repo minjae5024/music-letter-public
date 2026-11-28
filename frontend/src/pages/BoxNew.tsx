@@ -26,13 +26,14 @@ export default function BoxNew() {
     d.setMinutes(0, 0, 0)
     return toInput(d)
   })
-  const seasonOn = !!s && sealMode === 'date' && sealUntil === s.until
+  // 여는 날이 시즌 안(크리스마스면 24·25일)이면 눌린 모습. 미리 채운 시각을 바꿔도 그날 안이면 그대로다.
+  const seasonOn = !!s && sealMode === 'date' && s.covers(sealUntil)
 
   function pickSeason() {
     if (!s) return
     if (!title.trim()) setTitle(s.title)
     setSealMode('date')
-    setSealUntil(s.until)
+    if (!s.covers(sealUntil)) setSealUntil(s.until)
   }
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)

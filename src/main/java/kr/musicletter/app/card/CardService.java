@@ -5,7 +5,6 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalTime;
 import java.time.Month;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -93,7 +92,8 @@ public class CardService {
 
     /**
      * 박스 카드 한 장을 그릴 값. thumbnailUrls 는 링크 미리보기에만 쓴다(스토리는 빈 목록).
-     * christmas 는 스토리만 쓴다(여는 날이 12월 25일 0시인 박스, christmasOpening).
+     * christmas 는 스토리만 쓴다(여는 날이 12월 24일이나 25일인 박스, christmasOpening). 그때 sealUntilText 는
+     * 날짜와 시각("12월 24일 저녁 8시")이다.
      */
     record BoxSpec(String kind, String id, String version, List<String> thumbnailUrls, String title,
                    String description, int letterCount, boolean sealed, String sealUntilText, String linkText,
@@ -180,9 +180,11 @@ public class CardService {
             MusicBox box = ownedPublicBox(memberId, boxId);
             Instant now = clock.instant();
             boolean christmas = christmasOpening(box.getSealUntil());
-            // 크리스마스 판은 버전 끝에 표시를 붙여 보통 판과 캐시 파일을 나눈다. 여는 날을 바꾼 시각이 같은 초여서
-            // cardVersion 이 그대로여도 크리스마스 ↔ 다른 날로 바꾸면 다른 파일이 되어 새로 그린다.
-            String version = Integer.toHexString(box.cardVersion(now).hashCode()) + (christmas ? "-xmas" : "");
+            // 크리스마스 판은 버전 끝에 표시와 여는 시각을 붙여 보통 판과 캐시 파일을 나눈다. 카드에 여는 시각이 적히므로,
+            // 여는 날을 바꾼 시각이 같은 초여서 cardVersion 이 그대로여도 크리스마스 ↔ 다른 날, 24일 저녁 ↔ 25일 0시로
+            // 바꾸면 다른 파일이 되어 새로 그린다.
+            String version = Integer.toHexString(box.cardVersion(now).hashCode())
+                    + (christmas ? "-xmas" + Long.toString(box.getSealUntil().getEpochSecond(), 36) : "");
             return boxSpec(BOX_STORY, box, version, List.of(), box.isSealed(now), christmas);
         });
         return renderBox(load);
@@ -214,21 +216,23 @@ public class CardService {
     private BoxSpec boxSpec(String kind, MusicBox box, String version, List<String> thumbnailUrls, boolean sealed,
                             boolean christmas) {
         String host = siteHost == null || siteHost.isBlank() ? "musicletter" : siteHost;
+        String sealText = !sealed ? null
+                : christmas ? Times.monthDay(box.getSealUntil()) + " " + Times.spokenTime(box.getSealUntil())
+                : Times.monthDay(box.getSealUntil());
         return new BoxSpec(kind, box.getSlug(), version, thumbnailUrls, box.getTitle(), box.getDescription(),
-                box.getLetterCount(), sealed, sealed ? Times.monthDay(box.getSealUntil()) : null,
-                host + "/b/" + box.getSlug(), christmas);
+                box.getLetterCount(), sealed, sealText, host + "/b/" + box.getSlug(), christmas);
     }
 
     /**
-     * 여는 날이 12월 25일 0시(KST, 해마다)인가. 크리스마스 캠페인 박스는 스토리 카드를 크리스마스 판으로 그린다.
-     * 열린 뒤에도(크리스마스에 저장한 카드도) 같은 판이다. 1분이라도 어긋나면 보통 판이다.
+     * 여는 날이 12월 24일이나 25일(KST, 해마다, 시각은 아무 때나)인가. 크리스마스 박스는 스토리 카드를 크리스마스 판으로
+     * 그린다. 이브 저녁에 여는 사람도 0시에 여는 사람도 있어서 이틀을 모두 본다. 열린 뒤에도 같은 판이다.
      */
     static boolean christmasOpening(Instant sealUntil) {
         if (sealUntil == null) {
             return false;
         }
         ZonedDateTime t = sealUntil.atZone(Times.KST);
-        return t.getMonth() == Month.DECEMBER && t.getDayOfMonth() == 25 && t.toLocalTime().equals(LocalTime.MIDNIGHT);
+        return t.getMonth() == Month.DECEMBER && (t.getDayOfMonth() == 24 || t.getDayOfMonth() == 25);
     }
 
     private Path renderBox(Supplier<BoxSpec> load) {

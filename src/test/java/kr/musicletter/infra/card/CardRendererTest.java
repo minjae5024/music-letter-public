@@ -111,6 +111,9 @@ class CardRendererTest {
         stories.put("christmas-long-sealed", christmas(boxTitle30, desc80, 5, true));
         stories.put("christmas-long-opened", christmas(boxTitle30, desc80, 1234, false));
         stories.put("christmas-empty-desc", christmas("메리 크리스마스", null, 0, true));
+        // 이브 저녁에 여는 박스. 분까지 있어도 한 줄에 들어가면 권유(" · 익명으로 보내도 돼")를 남긴다(넘칠 때만 뺀다).
+        stories.put("christmas-eve-sealed", christmasAt("크리스마스 이브 플리", "이브에 같이 듣고 싶은 노래", 3, "12월 24일 저녁 8시"));
+        stories.put("christmas-eve-long-sealed", christmasAt(boxTitle30, desc80, 3, "12월 24일 저녁 8시 30분"));
         Map<String, BoxCard> ogs = new LinkedHashMap<>();
         ogs.put("thumbs-4", box("가을밤 플레이리스트", "요즘 듣는 노래 하나만 알려 줘", 12, four, false, null));
         ogs.put("thumbs-1", box("가을밤 플레이리스트", "요즘 듣는 노래 하나만 알려 줘", 1, List.of(barred(summer)), false, null));
@@ -349,9 +352,14 @@ class CardRendererTest {
         return new BoxCard(title, desc, count, thumbs, sealed, sealUntil, HOST, HOST + "/b/gtRhRVja", false);
     }
 
-    /** 여는 날이 12월 25일 0시인 박스(크리스마스 판). 열리기 전이면 "12월 25일". */
+    /** 여는 날이 12월 24일 저녁인 박스(크리스마스 판, 열리기 전). */
+    private static BoxCard christmasAt(String title, String desc, int count, String when) {
+        return new BoxCard(title, desc, count, List.of(), true, when, HOST, HOST + "/b/gtRhRVja", true);
+    }
+
+    /** 여는 날이 12월 25일 0시인 박스(크리스마스 판). 열리기 전이면 "12월 25일 0시". */
     private static BoxCard christmas(String title, String desc, int count, boolean sealed) {
-        return new BoxCard(title, desc, count, List.of(), sealed, sealed ? "12월 25일" : null, HOST,
+        return new BoxCard(title, desc, count, List.of(), sealed, sealed ? "12월 25일 0시" : null, HOST,
                 HOST + "/b/gtRhRVja", true);
     }
 

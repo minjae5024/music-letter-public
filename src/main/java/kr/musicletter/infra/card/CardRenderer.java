@@ -144,7 +144,8 @@ public class CardRenderer {
 
     /**
      * 박스 카드에 들어가는 것. thumbnails 는 최근 공개 편지의 썸네일(링크 미리보기에만 쓴다), linkText 는 "host/b/slug".
-     * christmas 면 스토리를 크리스마스 판으로 그린다(여는 날이 12월 25일 0시인 박스). 링크 미리보기는 그대로다.
+     * christmas 면 스토리를 크리스마스 판으로 그린다(여는 날이 12월 24·25일인 박스, sealUntilText 는 "12월 24일 저녁 8시").
+     * 링크 미리보기는 그대로다.
      */
     public record BoxCard(String title, String description, int letterCount, List<BufferedImage> thumbnails,
                           boolean sealed, String sealUntilText, String siteHost, String linkText, boolean christmas) {
@@ -429,9 +430,13 @@ public class CardRenderer {
                 4 - title.size(), true);
         float descTop = 782 + titleLh * title.size() + 20;
         Font subFont = font(regular, 34, 0);
-        List<String> sub = split(g, subFont, boxStatus(c), 888, 1, false);
+        String status = boxStatus(c, true);
+        if (g.getFontMetrics(subFont).stringWidth(status) > 888) {
+            status = boxStatus(c, false); // "12월 24일 저녁 8시 30분에 열려요"처럼 길면 권유를 뺀다
+        }
+        List<String> sub = split(g, subFont, status, 888, 1, false);
         float subTop = descTop + 56 * desc.size() + 14;
-        // 크리스마스 판 안내 줄("12월 25일 0시에 열려요 · …")은 길어 오른쪽 끝이 우표 자리까지 오므로, 글자가 길어
+        // 크리스마스 판 안내 줄("12월 24일 저녁 8시에 열려요 · …")은 길어 오른쪽 끝이 우표 자리까지 오므로, 글자가 길어
         // 스티커를 밀어낼 때는 28px 더 띄운다.
         float stickerTop = Math.max(1190, subTop + 44 + (c.christmas() ? 84 : 56));
         float shift = stickerTop - 1190;
@@ -568,12 +573,15 @@ public class CardRenderer {
         g.draw(ridge);
     }
 
-    /** 스토리 안내 줄: 편지 수·봉인 상태를 앞에 붙인다. 크리스마스 판은 열리기 전에 "12월 25일 0시에 열려요". */
-    private static String boxStatus(BoxCard c) {
+    /**
+     * 스토리 안내 줄: 편지 수·봉인 상태를 앞에 붙인다. 크리스마스 판은 열리기 전에 "12월 24일 저녁 8시에 열려요".
+     * withInvite 가 false 면 크리스마스 판의 " · 익명으로 보내도 돼"를 뺀다(줄이 넘칠 때).
+     */
+    private static String boxStatus(BoxCard c, boolean withInvite) {
         String invite = "익명으로 보내도 돼";
         if (c.sealed() && c.christmas()) {
-            String day = c.sealUntilText() == null || c.sealUntilText().isBlank() ? "12월 25일" : c.sealUntilText();
-            return day + " 0시에 열려요 · " + invite;
+            String when = c.sealUntilText() == null || c.sealUntilText().isBlank() ? "크리스마스" : c.sealUntilText();
+            return when + "에 열려요" + (withInvite ? " · " + invite : "");
         }
         if (c.sealed()) {
             return (c.sealUntilText() == null || c.sealUntilText().isBlank() ? "열리기 전" : c.sealUntilText() + " 개봉")
