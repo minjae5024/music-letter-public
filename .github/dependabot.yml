@@ -1,0 +1,44 @@
+# 의존성 업데이트와 보안 알림(README "패치 관리").
+# main 에 합치면 바로 운영에 배포되므로 주 1회로 묶어 받고, 합치기 전에 CI 결과와 변경 내역을 본다.
+# 컨테이너 이미지(mysql·redis·nginx·JRE)는 여기서 다루지 않는다. 자동으로 올리면 DB 가 예고 없이 다시 뜨므로
+# 달마다 손으로 받아 다시 띄운다(README "패치 관리").
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "10:00"
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 5
+    groups:
+      gradle:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+      time: "10:00"
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 5
+    groups:
+      npm:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # 워크플로의 액션은 커밋 해시로 고정해 두었다(태그를 옮겨도 다른 코드가 돌지 않게). Dependabot 이 해시와 옆의 판 주석을 함께 올린다.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "10:00"
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ["*"]

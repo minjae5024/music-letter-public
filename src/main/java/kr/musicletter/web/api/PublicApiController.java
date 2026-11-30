@@ -143,9 +143,9 @@ public class PublicApiController {
 
     @PostMapping("/api/boxes/{slug}/letters/{publicId}/notify")
     public Map<String, String> notify(@PathVariable String slug, @PathVariable String publicId,
-                                      @RequestBody Dtos.NotifyRequest body) {
+                                      @RequestBody Dtos.NotifyRequest body, HttpServletRequest request) {
         publicBoxes.activeBox(slug);
-        senderNotify.subscribe(publicId, body.token(), body.email());
+        senderNotify.subscribe(publicId, body.token(), body.email(), hashing.ip(ClientIp.resolve(request)));
         return Map.of("message", NOTIFY_DONE);
     }
 

@@ -39,7 +39,7 @@ class SubscriptionRetentionIntegrationTest extends IntegrationTest {
     private Long subscribe(MusicBox box, String sender) {
         SendOutcome sent = fixtures.send(box, sender, "dQw4w9WgXcQ", "열리면 봐 줘");
         senderNotify.subscribe(sent.letterPublicId(), senderNotify.issueToken(sent.letterPublicId()),
-                sender + "@example.com");
+                sender + "@example.com", sender + "-ip");
         return fixtures.letter(sent.letterPublicId()).getId();
     }
 

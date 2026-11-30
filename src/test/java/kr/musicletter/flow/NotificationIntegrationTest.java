@@ -13,6 +13,7 @@ import kr.musicletter.app.account.NotificationSettingsService;
 import kr.musicletter.app.box.BoxService;
 import kr.musicletter.app.box.InboxService;
 import kr.musicletter.app.common.Times;
+import kr.musicletter.app.common.Exceptions.RateLimitedException;
 import kr.musicletter.app.common.Exceptions.UserFacingException;
 import kr.musicletter.app.letter.SendLetterService.SendOutcome;
 import kr.musicletter.app.letter.SenderNotifyService;
@@ -26,6 +27,7 @@ import kr.musicletter.infra.kakao.FakeKakaoApi;
 import kr.musicletter.infra.kakao.KakaoApi;
 import kr.musicletter.infra.persistence.MemberRepository;
 import kr.musicletter.infra.persistence.NotificationOutboxRepository;
+import kr.musicletter.infra.redis.RateLimiter;
 import kr.musicletter.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +39,9 @@ class NotificationIntegrationTest extends IntegrationTest {
 
     @Autowired
     NotificationSettingsService settings;
+
+    @Autowired
+    RateLimiter rateLimiter;
 
     @Autowired
     InboxService inbox;
@@ -373,8 +378,8 @@ class NotificationIntegrationTest extends IntegrationTest {
         SendOutcome sent = fixtures.send(box, "sender", "dQw4w9WgXcQ", "들어 봐");
         String token = senderNotify.issueToken(sent.letterPublicId());
 
-        senderNotify.subscribe(sent.letterPublicId(), token, "sender@example.com");
-        senderNotify.subscribe(sent.letterPublicId(), token, "sender@example.com");
+        senderNotify.subscribe(sent.letterPublicId(), token, "sender@example.com", "ip-hash");
+        senderNotify.subscribe(sent.letterPublicId(), token, "sender@example.com", "ip-hash");
         assertThat(count("SELECT COUNT(*) FROM letter_notify_subscription")).isEqualTo(1);
 
         Long letterId = fixtures.letter(sent.letterPublicId()).getId();
@@ -392,6 +397,38 @@ class NotificationIntegrationTest extends IntegrationTest {
         assertThat(jdbc.queryForObject("SELECT status FROM notification_outbox", String.class)).isEqualTo("SENT");
     }
 
+    /** 회귀: 주소를 인증하지 않는 신청이라 자기 박스에 보내고 열기를 되풀이하면 남의 주소로 메일을 수백 통 보낼 수 있었다. */
+    @Test
+    void 발신자_알림은_받는_주소마다_하루_5번_네트워크마다_30번까지_신청한다() {
+        MusicBox box = fixtures.box(fixtures.member("owner"), "박스");
+        for (int i = 0; i < SenderNotifyService.RECIPIENT_PER_DAY; i++) {
+            SendOutcome sent = fixtures.send(box, "sender-" + i, "dQw4w9WgXcQ", null);
+            senderNotify.subscribe(sent.letterPublicId(), senderNotify.issueToken(sent.letterPublicId()),
+                    "Victim@Example.com", "ip-" + i);
+        }
+        SendOutcome over = fixtures.send(box, "sender-over", "dQw4w9WgXcQ", null);
+        String overToken = senderNotify.issueToken(over.letterPublicId());
+        // 대소문자만 바꾼 같은 주소도 같은 한도다.
+        assertThatThrownBy(() -> senderNotify.subscribe(over.letterPublicId(), overToken, "victim@example.com", "ip-x"))
+                .isInstanceOf(RateLimitedException.class).hasMessageContaining("이 주소로는");
+        assertThat(count("SELECT COUNT(*) FROM letter_notify_subscription")).isEqualTo(SenderNotifyService.RECIPIENT_PER_DAY);
+
+        // 한 네트워크는 주소를 바꿔 가며 신청해도 30번까지다.
+        for (int i = 0; i < SenderNotifyService.IP_PER_DAY; i++) {
+            rateLimiter.tryAcquireDaily("notify-ip", "shared-ip", SenderNotifyService.IP_PER_DAY, clock.instant());
+        }
+        assertThatThrownBy(() -> senderNotify.subscribe(over.letterPublicId(), overToken, "other@example.com", "shared-ip"))
+                .isInstanceOf(RateLimitedException.class).hasMessageContaining("이 네트워크");
+
+        // 하루가 지나면 다시 신청할 수 있다.
+        clock.advance(Duration.ofDays(1));
+        SendOutcome next = fixtures.send(box, "sender-next", "dQw4w9WgXcQ", null);
+        senderNotify.subscribe(next.letterPublicId(), senderNotify.issueToken(next.letterPublicId()),
+                "victim@example.com", "ip-next");
+        assertThat(count("SELECT COUNT(*) FROM letter_notify_subscription"))
+                .isEqualTo(SenderNotifyService.RECIPIENT_PER_DAY + 1);
+    }
+
     @Test
     void 발신자_알림_신청은_10분_안에만() {
         MusicBox box = fixtures.box(fixtures.member("owner"), "박스");
@@ -400,9 +437,9 @@ class NotificationIntegrationTest extends IntegrationTest {
 
         clock.advance(Duration.ofMinutes(11));
 
-        assertThatThrownBy(() -> senderNotify.subscribe(sent.letterPublicId(), token, "sender@example.com"))
+        assertThatThrownBy(() -> senderNotify.subscribe(sent.letterPublicId(), token, "sender@example.com", "ip-hash"))
                 .isInstanceOf(UserFacingException.class).hasMessageContaining("10분");
-        assertThatThrownBy(() -> senderNotify.subscribe(sent.letterPublicId(), "forged.token", "a@b.co"))
+        assertThatThrownBy(() -> senderNotify.subscribe(sent.letterPublicId(), "forged.token", "a@b.co", "ip-hash"))
                 .isInstanceOf(UserFacingException.class);
     }
 

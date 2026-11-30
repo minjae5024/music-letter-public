@@ -48,7 +48,9 @@ public class RateLimiter {
         BEACON_PER_MINUTE("too many events"),
         VERIFY_EMAIL_DAILY("인증 메일은 하루 5번까지 보낼 수 있어요."),
         VERIFY_EMAIL_RECIPIENT_DAILY("이 주소로는 오늘 인증 메일을 더 보낼 수 없어요. 내일 다시 시도해 주세요."),
-        VERIFY_EMAIL_IP_DAILY("이 네트워크에서는 오늘 인증 메일을 더 보낼 수 없어요. 내일 다시 시도해 주세요.");
+        VERIFY_EMAIL_IP_DAILY("이 네트워크에서는 오늘 인증 메일을 더 보낼 수 없어요. 내일 다시 시도해 주세요."),
+        NOTIFY_RECIPIENT_DAILY("이 주소로는 오늘 알림을 더 신청할 수 없어요. 편지는 잘 보냈어요."),
+        NOTIFY_IP_DAILY("이 네트워크에서는 오늘 알림을 더 신청할 수 없어요. 편지는 잘 보냈어요.");
 
         private final String message;
 

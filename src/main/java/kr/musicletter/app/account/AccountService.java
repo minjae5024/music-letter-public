@@ -86,6 +86,17 @@ public class AccountService {
         return adminIds.contains(identity.adminKey()) ? Role.ADMIN : Role.MEMBER;
     }
 
+    /**
+     * 지금 설정(ML_ADMIN_PROVIDER_IDS)으로도 관리자인가. 관리자 권한은 로그인할 때 세션에 붙으므로, 목록에서 뺀 계정이
+     * 이미 로그인해 둔 세션(최대 30일)으로 관리 화면을 계속 쓰지 않게 관리 요청마다 다시 본다. 회원이 없으면 false.
+     */
+    @Transactional(readOnly = true)
+    public boolean stillAdmin(Long memberId) {
+        return members.findById(memberId)
+                .map(m -> adminIds.contains(new LoginIdentity(m.getProvider(), m.getProviderUserId(), null, false).adminKey()))
+                .orElse(false);
+    }
+
     /** 이미 가입한 회원이면 권한을 맞추고 돌려준다. 없으면 빈 값(가입 확인 화면으로). */
     @Transactional
     public Optional<Member> login(LoginIdentity identity) {

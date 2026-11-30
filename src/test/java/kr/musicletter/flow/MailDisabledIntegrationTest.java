@@ -299,7 +299,7 @@ class MailDisabledIntegrationTest extends IntegrationTest {
 
         SendOutcome sent = fixtures.send(box, "sender", "dQw4w9WgXcQ", null);
         String token = senderNotify.issueToken(sent.letterPublicId());
-        assertThatThrownBy(() -> senderNotify.subscribe(sent.letterPublicId(), token, "sender@example.com"))
+        assertThatThrownBy(() -> senderNotify.subscribe(sent.letterPublicId(), token, "sender@example.com", "ip-hash"))
                 .isInstanceOf(UserFacingException.class).hasMessageContaining("이메일 알림");
 
         // 메일을 끄기 전에 받아 둔 신청은 주인이 열 때 보내지 않고 지운다.

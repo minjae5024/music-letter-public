@@ -35,6 +35,8 @@ import kr.musicletter.infra.persistence.SenderBlockRepository;
 import kr.musicletter.infra.redis.MemberSessions;
 import kr.musicletter.support.IntegrationTest;
 import kr.musicletter.web.auth.LoginCompletion;
+import kr.musicletter.web.auth.MemberPrincipal;
+import kr.musicletter.domain.Role;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -469,6 +471,25 @@ class WebIntegrationTest extends IntegrationTest {
         mvc.perform(post("/api/admin/jobs/RETENTION/run").with(browserCsrf()).with(authentication(fixtures.auth(admin))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.notice").value(containsString("보관 기간 정리")));
+    }
+
+    /**
+     * 회귀: 관리자 권한은 로그인 때 세션에 붙어서, ML_ADMIN_PROVIDER_IDS 에서 뺀 뒤 다시 배포해도 Redis 에 남은 세션으로
+     * 최대 30일 관리 화면을 쓸 수 있었다. 관리 요청마다 지금 목록으로 다시 본다.
+     */
+    @Test
+    void 관리자_목록에서_빠진_계정은_남은_세션으로도_관리_화면에_못_들어간다() throws Exception {
+        Member former = fixtures.member("former-admin");
+        var staleAdmin = authentication(new MemberPrincipal(former.getId(), former.getProvider(), Role.ADMIN)
+                .toAuthentication());
+
+        mvc.perform(get("/api/admin/dashboard").with(staleAdmin)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/admin").with(staleAdmin)).andExpect(status().is3xxRedirection())
+                .andExpect(header().string("Location", "/login"));
+        mvc.perform(post("/api/admin/jobs/RETENTION/run").with(browserCsrf()).with(staleAdmin))
+                .andExpect(status().isUnauthorized());
+        // 관리 경로가 아니면 회원으로 그대로 쓴다.
+        mvc.perform(get("/api/me/boxes").with(staleAdmin)).andExpect(status().isOk());
     }
 
     private static Cookie sessionCookie(String sessionId) {

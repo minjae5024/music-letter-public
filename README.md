@@ -122,7 +122,7 @@ env 는 컨테이너를 만들 때만 읽는다. `docker restart`나 `docker com
 3. **카카오**: 카카오 디벨로퍼스 앱 → 카카오 로그인 켜기, Client Secret 켜기. Redirect URI 두 개 `https://<도메인>/login/oauth2/code/kakao`, `https://<도메인>/me/settings/kakao/callback`. 동의 항목은 이메일(선택)과 카카오톡 메시지 전송(talk_message)이다. talk_message는 비즈 앱 전환이 필요하다. [앱] → [플랫폼] → Web의 사이트 도메인에 `https://<도메인>`을 등록한다(카카오톡 알림의 링크 버튼은 등록한 도메인만 열린다). 비즈 앱 전환이나 talk_message 승인이 늦으면 `ML_KAKAO_MODE=disabled`로 로그인은 켜 두고 알림 연결만 숨긴다. 앱 키 화면의 어드민 키는 서버 `/etc/musicletter.env`의 `ML_KAKAO_ADMIN_KEY`에만 넣는다(저장소·예시 파일·에이전트 세션에는 넣지 않는다). 알림 토큰이 없는 카카오 회원이 탈퇴할 때 연결 끊기(`/v1/user/unlink`)에 쓴다. 비어 있으면 운영 기동 때 경고가 남고, 그런 회원의 연결 끊기는 재시도 대상으로 최대 7일 남았다가 지워진다.
 4. **Google**: OAuth 동의 화면(외부, openid·email 범위)과 웹 클라이언트. 리디렉션 URI `https://<도메인>/login/oauth2/code/google`.
 5. **네이버**: 애플리케이션 등록(콜백 `https://<도메인>/login/oauth2/code/naver`) 뒤 검수를 신청한다. 검수 전까지는 키를 비워 두면 버튼이 숨는다.
-6. **Gmail**: 보내는 계정에 2단계 인증을 켜고 앱 비밀번호를 만든다(`ML_MAIL_USER`, `ML_MAIL_APP_PASSWORD`). 개인 계정 대신 알림 발송 전용 계정을 권한다. 보내는 사람 이름은 `ML_MAIL_FROM="Music Letter <그 계정 주소>"`로 정하고, 답장은 `ML_CONTACT_EMAIL`로 간다(앱이 Reply-To를 붙인다). 최근 24시간 450통(Gmail 처럼 날짜가 아니라 지난 24시간으로 센다)에서 스스로 멈춘다. 새 편지 알림·저녁 요약은 그중 400통까지만 쓰고 넘으면 저녁 요약으로 묶으며, 남은 50통은 인증·발신자 알림·신고 결과 메일 몫이다. 이 메일들은 예산이 차도 실패로 끝나지 않고 정각마다 다시 시도한다(인증 메일은 링크가 만료되면 취소). 인증 메일은 회원당·받는 주소당·IP당 하루 5·3·10통까지다. 구글 계정 비밀번호를 바꾸면 앱 비밀번호가 모두 폐기되므로 새로 만들어 넣는다(로그인이 거절되면 디스코드로 바로 알린다). 계정을 아직 못 쓰면 `ML_MAIL_MODE=disabled`로 띄운다("설정"). 이메일 기능이 화면에서 숨고 이 항목의 값이 비어도 기동한다.
+6. **Gmail**: 보내는 계정에 2단계 인증을 켜고 앱 비밀번호를 만든다(`ML_MAIL_USER`, `ML_MAIL_APP_PASSWORD`). 개인 계정 대신 알림 발송 전용 계정을 권한다. 보내는 사람 이름은 `ML_MAIL_FROM="Music Letter <그 계정 주소>"`로 정하고, 답장은 `ML_CONTACT_EMAIL`로 간다(앱이 Reply-To를 붙인다). 최근 24시간 450통(Gmail 처럼 날짜가 아니라 지난 24시간으로 센다)에서 스스로 멈춘다. 새 편지 알림·저녁 요약은 그중 400통까지만 쓰고 넘으면 저녁 요약으로 묶으며, 남은 50통은 인증·발신자 알림·신고 결과 메일 몫이다. 이 메일들은 예산이 차도 실패로 끝나지 않고 정각마다 다시 시도한다(인증 메일은 링크가 만료되면 취소). 인증 메일은 회원당·받는 주소당·IP당 하루 5·3·10통까지다. 발신자의 "열면 알림" 신청은 주소를 인증하지 않으므로(남의 주소로 신청해 자기 박스를 열면 그 주소로 메일이 간다) 받는 주소당 하루 5번, IP당 하루 30번까지 받는다(`SenderNotifyService`). 같은 편지에 다시 누른 것은 세지 않는다. 구글 계정 비밀번호를 바꾸면 앱 비밀번호가 모두 폐기되므로 새로 만들어 넣는다(로그인이 거절되면 디스코드로 바로 알린다). 계정을 아직 못 쓰면 `ML_MAIL_MODE=disabled`로 띄운다("설정"). 이메일 기능이 화면에서 숨고 이 항목의 값이 비어도 기동한다.
 7. **운영 연락처**: 신고·문의 전용 이메일(`ML_CONTACT_EMAIL`)과 개인정보처리방침에 적을 보호책임자 성명(`ML_OPERATOR_NAME`). 성명이 비었거나 예시의 자리표시·기본값이면 운영 기동이 멈춘다. 문의 이메일이 주소 하나의 형식이 아니거나 `ML_MAIL_FROM`에 예시 주소(`발송계정@gmail.com`)가 남아 있어도 멈춘다(smtp 일 때만).
 8. **디스코드 웹훅**(`ML_DISCORD_WEBHOOK_URL`, 필수): 운영 경보를 받는다(위 '기능'의 운영 경보). 비었거나 `https://`로 시작하지 않으면 운영 기동이 멈춘다. 서버가 통째로 꺼지면 앱이 보내는 알림도 오지 않는다(외부 업타임 점검은 정하지 않았다). **GA4 측정 ID**·**후원 링크**는 선택이다.
 9. **비밀 키 3개**: 서버에서 `openssl rand -base64 48`로 만든다(`ML_CRYPTO_KEY`, `ML_HASH_PEPPER`, `ML_SENDER_COOKIE_KEY`). 페퍼를 바꾸면 차단·제한 기록이 끊기므로 유출 때만 바꾼다.
@@ -230,6 +230,13 @@ SSH 터널(관리) ──────┴→ 127.0.0.1:8080 → ml-nginx 172.31.2
 - 첫 커밋 전에 실행 권한을 함께 올린다: `git add --chmod=+x gradlew deploy/deploy.sh deploy/backup.sh` (이미 커밋했으면 `git update-index --chmod=+x gradlew` 뒤 다시 커밋).
 - 워크플로는 `bash ./gradlew`로 불러서 권한이 빠져도 돈다.
 
+### 패치 관리
+
+- 라이브러리: `.github/dependabot.yml`이 Gradle·npm·GitHub Actions 업데이트를 매주 월요일 10시(KST)에 PR 로 묶어 올린다. 보안 알림은 저장소 Settings → Code security 에서 Dependabot alerts 를 켜 둔다. main 에 합치면 바로 배포되므로 CI 가 통과한 것을 확인하고, 메이저 판 올림은 변경 내역을 읽은 뒤 따로 합친다.
+- 워크플로의 액션은 태그가 아니라 커밋 해시로 고정한다(`uses: owner/action@<해시> # v4.4.0`). 배포 워크플로는 Tailscale·SSH 키·GHCR 토큰을 다루므로, 누가 태그를 옮겨도 다른 코드가 돌지 않게 한다. 판 올림은 Dependabot PR 로 받는다.
+- 앱 이미지의 JRE(`eclipse-temurin:21-jre-noble`)는 배포마다 Actions 가 새로 받아 빌드하므로 배포하면 따라 올라간다.
+- MySQL·Redis·nginx 이미지는 태그(`mysql:8.4`, `redis:7.4-alpine`, `nginx:1.27-alpine`)라 서버가 처음 받은 판에 머문다. 자동으로 올리면 DB 가 예고 없이 다시 뜨므로 **달마다 손으로** 올린다(백업 복원 시험과 같은 날, 예약 잡 시각을 피해서): `cd /opt/musicletter/docker && sudo docker compose pull mysql redis nginx && sudo docker compose up -d mysql redis nginx`. MySQL 이 다시 뜨는 몇 초 동안 앱 요청이 실패할 수 있고(풀이 다시 붙는다), Redis 는 AOF 로 세션·카운터를 되살린다. 끝나면 `curl -s http://127.0.0.1:8080/healthz`. 태그의 판 줄(1.27 등)이 지원 종료되면 `compose.yml`의 태그를 올려 Ansible 로 반영한다.
+
 ## 컨테이너 전환
 
 2026-10-25 에 호스트 구성(jar + systemd 템플릿 `musicletter@blue`/`@green`, 호스트 nginx, 다른 서비스와 같이 쓰던 호스트 MySQL 8.0·Redis 7.0)에서 지금의 컨테이너 스택으로 옮겼다(쓰기 정지 약 26초. 호스트 MySQL 덤프를 ml-mysql 에 적재해 표마다 행 수를 맞춰 보고, 호스트 Redis 의 `ml:*` 키를 TTL 째 같은 DB 번호로 옮겼다). 관찰 기간(1주) 뒤 호스트 구성 코드(`app`·`nginx` 역할, `ml_runtime` 분기, `musicletter@.service`, `deploy/slots/`, `deploy/nginx/`, `db-init.sql`)와 한 번 쓴 전환 스크립트(`cutover-to-docker.sh`)·시험(`deploy/test/cutover-test.sh`)을 저장소에서 지웠다. 그 파일과 전환 절차는 `2240c22` 판에 있다(`git show 2240c22:README.md`, `git show 2240c22:deploy/cutover-to-docker.sh`).
@@ -269,6 +276,8 @@ Windows PC 에 rclone·age 가 없으면 Drive 웹에서 `ml-<날짜>.sql.gz.age
 ## 관리 화면 접속
 
 공개 도메인의 `/admin`은 cloudflared와 앱이 404로 막고, `http://<Tailscale IP>:8083`에서는 세션·CSRF 쿠키가 Secure라 브라우저가 저장하지 않는다. 그래서 SSH 터널로 서버의 `127.0.0.1:8080`(ml-nginx)을 이 PC의 `localhost:8083`에 붙여 들어간다. ml-nginx 가 살아 있는 슬롯으로 보내므로 어느 슬롯이 떠 있는지 몰라도 된다. 터널로 들어온 요청은 Docker 가 게시한 포트를 지나 컨테이너 안에서 게이트웨이 172.31.240.1 에서 온 것으로 보이고, ml-nginx 는 Host(`localhost:8083`)를 그대로 넘기고 `X-Forwarded-For`에 게이트웨이만 붙인다. 앱(docker 프로필)은 게이트웨이를 관리 허용 대역으로 보아 통과시키고, 로그인 콜백도 요청이 들어온 주소(`http://localhost:8083/login/oauth2/code/<제공자>`)로 돌아온다. cloudflared 를 거친 요청은 같은 게이트웨이에서 와도 `CF-Connecting-IP`가 있어 404 다(`DockerFrontIntegrationTest`, 실제 Docker 에서는 `deploy/test/docker-stack-test.sh`).
+
+관리자 권한은 로그인할 때 세션에 붙지만, 관리 요청(`/admin/**`·`/api/admin/**`)마다 지금의 `ML_ADMIN_PROVIDER_IDS`로 다시 본다. 목록에서 뺀 계정은 다시 배포한 뒤 Redis 에 남은 세션으로 관리 화면을 열면 세션이 끝나고 로그인 화면으로 간다(앱 로그 `admin session revoked`).
 
 1. 이 PC에서 8083을 쓰는 것(로컬 `bootRun` 등)을 먼저 끈다. 콜백을 8083으로 등록했으므로 다른 포트로 바꾸면 로그인이 거절된다.
 2. 본인 터미널에서 터널을 연다(창을 열어 둔 동안 유지된다):
