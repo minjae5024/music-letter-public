@@ -3,7 +3,7 @@ import org.springframework.boot.gradle.tasks.run.BootRun
 
 plugins {
     java
-    id("org.springframework.boot") version "4.1.1"
+    id("org.springframework.boot") version "4.2.0"
 }
 
 group = "kr.musicletter"
@@ -47,7 +47,7 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.testcontainers:testcontainers-mysql")
     testImplementation("com.redis:testcontainers-redis")
-    testImplementation("com.icegreen:greenmail-junit5:2.1.14")
+    testImplementation("com.icegreen:greenmail-junit5:2.1.15")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
@@ -60,7 +60,7 @@ val windows = System.getProperty("os.name").lowercase().contains("windows")
 val npm: List<String> = if (windows) listOf("cmd", "/c", "npm") else listOf("npm")
 val frontendDir = layout.projectDirectory.dir("frontend")
 
-val frontendInstall by tasks.registering(Exec::class) {
+val frontendInstall = tasks.register<Exec>("frontendInstall") {
     description = "Installs frontend dependencies (npm ci)."
     group = "frontend"
     workingDir = frontendDir.asFile
@@ -69,7 +69,7 @@ val frontendInstall by tasks.registering(Exec::class) {
     commandLine(npm + listOf("ci", "--no-audit", "--no-fund"))
 }
 
-val frontendBuild by tasks.registering(Exec::class) {
+val frontendBuild = tasks.register<Exec>("frontendBuild") {
     description = "Builds the React app into build/frontend."
     group = "frontend"
     dependsOn(frontendInstall)
@@ -96,7 +96,7 @@ tasks.test {
     jvmArgs("-Duser.timezone=UTC", "-Dfile.encoding=UTF-8")
 }
 
-val integrationTest by tasks.registering(Test::class) {
+val integrationTest = tasks.register<Test>("integrationTest") {
     description = "Runs integration tests against MySQL and Redis containers (Docker required)."
     group = "verification"
     testClassesDirs = sourceSets.test.get().output.classesDirs

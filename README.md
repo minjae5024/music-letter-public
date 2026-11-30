@@ -29,8 +29,8 @@
 
 ## 기술
 
-서버: Java 21, Spring Boot 4.1 (MVC, Security, Session/Redis, Data JPA, Flyway, Mail, Actuator), MySQL 8.4, Redis 7.4, Gradle 9.5.
-화면: React 19, TypeScript, Vite 7, react-router 7, lucide-react(`frontend/`). Node 22 이상과 npm이 필요하다.
+서버: Java 21, Spring Boot 4.2 (MVC, Security, Session/Redis, Data JPA, Flyway, Mail, Actuator), MySQL 8.4, Redis 7.4, Gradle 9.9.
+화면: React 19, TypeScript 7, Vite 8(Rolldown·Lightning CSS), react-router 7, lucide-react(`frontend/`). Node 22 이상과 npm이 필요하다.
 테스트는 JUnit 6, Testcontainers(MySQL·Redis), GreenMail, MockRestServiceServer를 쓴다.
 운영: Docker 컨테이너(앱 이미지 `Dockerfile`, 스택 `deploy/docker/compose.yml`: 앱 블루·그린, nginx 1.27, MySQL 8.4, Redis 7.4), 이미지 저장소 GHCR, 서버 구성 Ansible, 관측 Grafana Alloy. 운영 MySQL·Redis 도 테스트와 같은 판이다.
 
