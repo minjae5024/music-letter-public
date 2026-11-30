@@ -29,6 +29,10 @@ updates:
       npm:
         patterns: ["*"]
         update-types: [minor, patch]
+    ignore:
+      # Node 타입은 CI·배포의 Node 판(22)에 맞춘다. Node 를 올릴 때 함께 올린다.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   # 워크플로의 액션은 커밋 해시로 고정해 두었다(태그를 옮겨도 다른 코드가 돌지 않게). Dependabot 이 해시와 옆의 판 주석을 함께 올린다.
   - package-ecosystem: github-actions
@@ -42,3 +46,8 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+    ignore:
+      # setup-gradle v6 부터 캐시가 MIT 가 아닌 상용 구성 요소(gradle-actions-caching, 이용 약관 동의 필요)로 바뀌었다.
+      # MIT 인 v5 에 머문다. 올리려면 약관을 읽고 cache-provider: basic 을 쓸지 정한 뒤 손으로 올린다.
+      - dependency-name: "gradle/actions*"
+        versions: [">=6"]
