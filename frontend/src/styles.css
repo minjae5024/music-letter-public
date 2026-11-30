@@ -1,4 +1,6 @@
-/* Music Letter 화면. 바탕 #232931, 면 #393E46, 강조 #4ECCA3, 글자 #EEEEEE. 밤하늘(별·달빛)과 편지·레코드 그림이 장식이다. */
+/* Music Letter 화면. 바탕 #232931, 면 #393E46, 강조 #4ECCA3, 글자 #EEEEEE. 밤하늘(별·달빛)과 편지·레코드 그림이 장식이다.
+   backdrop-filter 의 -webkit- 접두어는 손으로 쓰지 않는다. Vite 8 의 CSS 압축(Lightning CSS)이 대상 브라우저에 맞춰 붙이고,
+   표준과 접두어를 둘 다 적으면 접두어만 남겨 Chrome 에서 흐림 효과가 사라진다. */
 
 :root {
   --bg: #232931;
@@ -97,7 +99,7 @@ p { margin: 0; }
 }
 
 /* 머리 */
-.topbar { position: relative; z-index: 2; border-bottom: 1px solid var(--line); background: rgba(35, 41, 49, 0.7); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.topbar { position: relative; z-index: 2; border-bottom: 1px solid var(--line); background: rgba(35, 41, 49, 0.7); backdrop-filter: blur(10px); }
 .topbar .bar { display: flex; align-items: center; justify-content: space-between; height: 60px; }
 .brand { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-size: 20px; font-weight: 700; letter-spacing: -0.04em; }
 .brand:hover { color: var(--text); text-decoration: none; }
@@ -360,7 +362,7 @@ p { margin: 0; }
 .selected img { flex: none; width: 80px; height: 45px; border-radius: 4px; object-fit: cover; }
 
 /* 모달: 화면 한가운데, 뒤는 흐림 */
-.modal-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(12, 16, 23, 0.72); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); animation: fade 0.15s ease-out; }
+.modal-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(12, 16, 23, 0.72); backdrop-filter: blur(8px); animation: fade 0.15s ease-out; }
 .modal { position: relative; width: 100%; max-width: 480px; max-height: calc(100dvh - 40px); overflow: auto; padding: 26px 24px; border: 1px solid var(--line-2); border-radius: 10px; background: linear-gradient(170deg, #343a43, #2b313a); color: var(--text); box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5); animation: rise 0.18s ease-out; }
 .modal.wide { max-width: 560px; }
 .modal-x { position: absolute; top: 14px; right: 14px; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
@@ -413,7 +415,7 @@ p { margin: 0; }
 .lock-wall { width: 150px; margin: 10px auto 0; opacity: 0.55; }
 .lock-wall svg { display: block; width: 100%; height: auto; overflow: visible; }
 .lock-stack { margin: 8px 0 0; padding: 0; list-style: none; }
-.lock-noti { position: relative; display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; padding: 12px 14px 12px 12px; border: 1px solid var(--line-2); border-radius: var(--radius); background: rgba(46, 52, 61, 0.78); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28); animation: lock-rise 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.lock-noti { position: relative; display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; padding: 12px 14px 12px 12px; border: 1px solid var(--line-2); border-radius: var(--radius); background: rgba(46, 52, 61, 0.78); backdrop-filter: blur(8px); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28); animation: lock-rise 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
 .lock-noti.depth-2 { transform: scale(0.92); opacity: 0.5; }
 .lock-noti.depth-1 { margin-top: -30px; transform: scale(0.96); opacity: 0.72; }
 .lock-noti.depth-0 { margin-top: -32px; }
