@@ -114,8 +114,17 @@ class DeployFilesTest {
         assertThat(deploy).containsPattern("(?m)^on:\\s*\\n\\s+push:\\s*\\n\\s+branches: \\[main\\]")
                 .contains("workflow_dispatch:");
         String ci = read(".github/workflows/ci.yml");
-        assertThat(ci).contains("branches-ignore: [main]").contains("pull_request:")
+        assertThat(ci).contains("branches-ignore: [main, \"dependabot/**\"]").contains("pull_request:")
                 .doesNotContain("branches: [main]");
+    }
+
+    /** 회귀: 실행마다 jar 를 아티팩트로 올려 저장 공간 한도가 차면, 빌드가 통과해도 CI 가 실패로 끝났다. */
+    @Test
+    void CI는_실패했을_때의_테스트_보고서만_올린다() throws IOException {
+        String ci = read(".github/workflows/ci.yml");
+        assertThat(ci).doesNotContain("musicletter.jar").doesNotContain("build/libs");
+        assertThat(ci.split("uses: actions/upload-artifact@", -1)).hasSize(2);
+        assertThat(ci).containsPattern("if: failure\\(\\)\\s*\\n\\s+uses: actions/upload-artifact@");
     }
 
     @Test
