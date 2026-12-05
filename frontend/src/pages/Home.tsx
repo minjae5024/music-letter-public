@@ -1,33 +1,39 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Gift, Music2, Plus, ShieldCheck } from 'lucide-react'
+import { Gift, Plus, ShieldCheck } from 'lucide-react'
 import { Emblem, Stamp } from '../components/Artwork'
 import { useSession } from '../components/Session'
 import { beacon } from '../api'
 import { utmParams } from '../attribution'
 import { StickyCta } from '../components/Ui'
 import { AppIcon } from '../components/AppIcon'
+import { SongArt } from '../components/Tiles'
+import { songArt } from '../songArt'
 import { season, type Season } from '../season'
 
-type Notice = { tone: string; initial: string; song: string; from: string; when: string; gift?: boolean }
-type TileEx = { tone: string; initial: string; title: string; from: string }
+/** art 는 알림 그림의 씨앗(제목·가수). 노래 그림(songArt.ts)과 같아 같은 노래는 수신함 타일과 같은 그림이다. */
+type Notice = { art?: [string, string]; song: string; from: string; when: string; gift?: boolean }
+type TileEx = { title: string; artist: string; from: string }
 type DayEx = { at: string; what: string; how: string; arrived?: Notice }
+
+/** 노래 알림: 줄에는 '제목 · 가수', 그림은 같은 제목·가수로 그린다. */
+const songNotice = (title: string, artist: string, from: string, when: string): Notice => ({ art: [title, artist], song: `${title} · ${artist}`, from, when })
 
 /** 잠금화면에 쌓인 알림 예시. 뒤에서 앞 순서. 실제 편지가 아니라 화면이 '예시'로 표시한다(가짜 편지 0). */
 const NOTICES: Notice[] = [
-  { tone: 'tone-4', initial: '우', song: '우리의 밤은 당신의 낮보다 아름답다 · 코요태', from: '익명이 보냈어요', when: '어제' },
-  { tone: 'tone-2', initial: '봄', song: '봄날 · 방탄소년단', from: "'옆자리'가 보냈어요", when: '2시간 전' },
-  { tone: 'tone-1', initial: '밤', song: '밤편지 · 아이유', from: '익명이 보냈어요 · 출근길에 들을 노래 3통째', when: '지금' },
+  songNotice('우리의 밤은 당신의 낮보다 아름답다', '코요태', '익명이 보냈어요', '어제'),
+  songNotice('봄날', '방탄소년단', "'옆자리'가 보냈어요", '2시간 전'),
+  songNotice('밤편지', '아이유', '익명이 보냈어요 · 출근길에 들을 노래 3통째', '지금'),
 ]
 
-/** 수신함 예시 타일. 썸네일 없는 직접 적은 노래의 모습(톤 바탕 + 첫 글자). */
+/** 수신함 예시 타일. 썸네일 없는 직접 적은 노래의 모습(제목·가수로 그린 노래 그림). 가수는 그림의 씨앗으로만 쓴다. */
 const TILES: TileEx[] = [
-  { tone: 'tone-1', initial: '밤', title: '밤편지', from: '익명' },
-  { tone: 'tone-2', initial: '봄', title: '봄날', from: '옆자리' },
-  { tone: 'tone-4', initial: '우', title: '우리의 밤은 당신의 낮보다 아름답다', from: '익명' },
-  { tone: 'tone-3', initial: '사', title: '사건의 지평선', from: '익명' },
-  { tone: 'tone-2', initial: '너', title: '너의 모든 순간', from: '동기' },
-  { tone: 'tone-1', initial: 'S', title: 'Supernova', from: '익명' },
+  { title: '밤편지', artist: '아이유', from: '익명' },
+  { title: '봄날', artist: '방탄소년단', from: '옆자리' },
+  { title: '우리의 밤은 당신의 낮보다 아름답다', artist: '코요태', from: '익명' },
+  { title: '사건의 지평선', artist: '윤하', from: '익명' },
+  { title: '너의 모든 순간', artist: '성시경', from: '동기' },
+  { title: 'Supernova', artist: 'aespa', from: '익명' },
 ]
 
 /** 하루의 기록 예시: 만들기부터 첫 편지까지. 시각은 예시다. 마지막 줄은 첫 화면에서 본 알림 그대로 도착한다. */
@@ -39,12 +45,12 @@ const DAY: DayEx[] = [
 
 /** 크리스마스 판의 수신함 예시 타일(제목만, 가사 없음). */
 const XMAS_TILES: TileEx[] = [
-  { tone: 'tone-1', initial: 'L', title: 'Last Christmas', from: '익명' },
-  { tone: 'tone-2', initial: 'A', title: 'All I Want for Christmas Is You', from: '옆자리' },
-  { tone: 'tone-4', initial: '크', title: '크리스마스니까', from: '익명' },
-  { tone: 'tone-3', initial: '눈', title: '눈의 꽃', from: '익명' },
-  { tone: 'tone-2', initial: '첫', title: '첫눈처럼 너에게 가겠다', from: '동기' },
-  { tone: 'tone-1', initial: 'S', title: 'Santa Tell Me', from: '익명' },
+  { title: 'Last Christmas', artist: 'Wham!', from: '익명' },
+  { title: 'All I Want for Christmas Is You', artist: 'Mariah Carey', from: '옆자리' },
+  { title: '크리스마스니까', artist: '성시경', from: '익명' },
+  { title: '눈의 꽃', artist: '박효신', from: '익명' },
+  { title: '첫눈처럼 너에게 가겠다', artist: '에일리', from: '동기' },
+  { title: 'Santa Tell Me', artist: 'Ariana Grande', from: '익명' },
 ]
 
 const TIME = new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -78,8 +84,6 @@ function seasonLanding(s: Season): SeasonLanding {
   const whenLong = xmas ? (eve ? '12월 24일' : '12월 25일') : '1월 1일'
   const boxTitle = xmas ? '크리스마스 플리' : '새해 첫 플리'
   const opened: Notice = {
-    tone: 'tone-gift',
-    initial: '',
     gift: true,
     song: '박스가 열렸어요',
     from: `${boxTitle} · 편지 14통을 확인해 보세요`,
@@ -94,8 +98,9 @@ function seasonLanding(s: Season): SeasonLanding {
     cta: xmas ? '크리스마스 박스 만들기' : '새해 박스 만들기',
     // 여는 날을 정한 박스는 그날까지 노래를 보이지 않고 몇 통째인지만 알린다(MessageComposer 와 같은 말).
     notices: [
-      { tone: 'tone-3', initial: boxTitle[0], song: '13통째 편지가 도착했어요', from: `${boxTitle} · ${whenLong}에 열려요`, when: '어제' },
-      { tone: 'tone-2', initial: boxTitle[0], song: '14통째 편지가 도착했어요', from: `${boxTitle} · ${whenLong}에 열려요`, when: '2시간 전' },
+      // 열리기 전에는 노래를 보이지 않으므로 그림은 박스 제목으로 그린다(통마다 다르게).
+      { art: [boxTitle, '13'], song: '13통째 편지가 도착했어요', from: `${boxTitle} · ${whenLong}에 열려요`, when: '어제' },
+      { art: [boxTitle, '14'], song: '14통째 편지가 도착했어요', from: `${boxTitle} · ${whenLong}에 열려요`, when: '2시간 전' },
       opened,
     ],
     tiles: xmas ? XMAS_TILES : TILES,
@@ -159,6 +164,18 @@ const BULBS = WIRE.flatMap(([p0, c, p1], seg) =>
   }),
 )
 
+/** 알림의 그림: 박스가 열린 알림은 선물 상자, 나머지는 노래 그림(제목 없이) */
+function NoticeArt({ n }: { n: Notice }) {
+  if (n.gift || !n.art) {
+    return (
+      <span className="lock-art gift" aria-hidden="true">
+        <Gift size={22} />
+      </span>
+    )
+  }
+  return <span className="lock-art" style={songArt(n.art[0], n.art[1])} aria-hidden="true" />
+}
+
 function SeasonLights() {
   return (
     <div className="season-lights" aria-hidden="true">
@@ -206,9 +223,7 @@ export default function Home() {
         <ol className="lock-stack">
           {notices.map((n, i) => (
             <li key={n.song} className={`lock-noti depth-${notices.length - 1 - i}`} style={{ animationDelay: `${0.15 + i * 0.25}s` }}>
-              <span className={`lock-art ${n.tone}`} aria-hidden="true">
-                {n.gift ? <Gift size={22} /> : n.initial}
-              </span>
+              <NoticeArt n={n} />
               <span className="lock-body">
                 <span className="lock-app">
                   <AppIcon size={14} />
@@ -263,11 +278,9 @@ export default function Home() {
           <span className="lock-tag wall-tag">예시</span>
           {(sl?.tiles ?? TILES).map((t) => (
             <figure key={t.title} className="wall-tile">
-              <span className={`tile-art ${t.tone}`} aria-hidden="true">
-                <span className="initial">{t.initial}</span>
-                <Music2 className="note" size={14} />
+              <SongArt title={t.title} artist={t.artist}>
                 <Stamp />
-              </span>
+              </SongArt>
               <figcaption>
                 <span className="tile-title">{t.title}</span>
                 <span className="tile-from">
@@ -290,7 +303,7 @@ export default function Home() {
                 <b>{d.what}</b>
                 {d.arrived && (
                   <div className="lock-noti day-noti" aria-hidden="true">
-                    <span className={`lock-art ${d.arrived.tone}`}>{d.arrived.gift ? <Gift size={22} /> : d.arrived.initial}</span>
+                    <NoticeArt n={d.arrived} />
                     <span className="lock-body">
                       <span className="lock-app">
                         <AppIcon size={14} />

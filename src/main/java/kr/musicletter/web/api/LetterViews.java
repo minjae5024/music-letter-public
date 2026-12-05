@@ -53,8 +53,6 @@ public class LetterViews {
                 l.hasNickname(),
                 owner ? inboxMeta(l, now) : publicMeta(l, now),
                 usable ? l.thumbOrDefault() : null,
-                tone(l),
-                initial(title(l, usable)),
                 l.isPlayable() ? l.getVideoId() : null,
                 note(l),
                 l.youtubeUrl(),
@@ -159,18 +157,5 @@ public class LetterViews {
     private String publicMeta(Letter l, Instant now) {
         Instant at = l.getPublishedAt() != null ? l.getPublishedAt() : l.getCreatedAt();
         return from(l) + (l.hasNickname() ? " (별명)" : "") + " · " + Times.relative(at, now);
-    }
-
-    private static String initial(String title) {
-        if (title == null || title.isEmpty()) {
-            return "노";
-        }
-        return new String(Character.toChars(title.codePointAt(0)));
-    }
-
-    /** 썸네일이 없는 타일의 바탕색 분류(tone-1~4). 같은 편지는 늘 같은 색이다. */
-    private static String tone(Letter l) {
-        int h = l.getPublicId() == null ? 0 : l.getPublicId().hashCode();
-        return "tone-" + (Math.floorMod(h, 4) + 1);
     }
 }

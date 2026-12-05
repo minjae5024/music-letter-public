@@ -22,10 +22,6 @@
   --danger: #f29191;
   --danger-soft: rgba(242, 145, 145, 0.12);
   --warn: #e6c07b;
-  --tone-1: #355f58;
-  --tone-2: #3e5468;
-  --tone-3: #4f4a66;
-  --tone-4: #5c4f45;
   --radius: 8px;
   --radius-sm: 6px;
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
@@ -288,12 +284,12 @@ p { margin: 0; }
 .tile-art { position: relative; display: grid; place-items: center; aspect-ratio: 1; overflow: hidden; border-radius: 16px; background: var(--surface); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28); }
 .tile-art img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 0.3s ease; }
 .tile:hover .tile-art img { transform: scale(1.04); }
-.tile-art.tone-1 { background: radial-gradient(circle at 30% 25%, rgba(238, 238, 238, 0.12), transparent 45%), var(--tone-1); }
-.tile-art.tone-2 { background: radial-gradient(circle at 30% 25%, rgba(238, 238, 238, 0.12), transparent 45%), var(--tone-2); }
-.tile-art.tone-3 { background: radial-gradient(circle at 30% 25%, rgba(238, 238, 238, 0.12), transparent 45%), var(--tone-3); }
-.tile-art.tone-4 { background: radial-gradient(circle at 30% 25%, rgba(238, 238, 238, 0.12), transparent 45%), var(--tone-4); }
-.tile-art .initial { font-size: 46px; font-weight: 700; color: rgba(238, 238, 238, 0.92); }
-.tile-art .note { position: absolute; left: 12px; bottom: 10px; color: rgba(238, 238, 238, 0.55); }
+/* 썸네일 없는 노래의 그림(빛 번짐). 배경은 songArt.ts 가 제목·가수로 정하고, 제목을 아래쪽에 앨범 표지처럼 얹는다. */
+.song-art { container-type: inline-size; }
+.song-art-title { position: absolute; right: 8cqw; bottom: 8cqw; left: 8cqw; display: -webkit-box; overflow: hidden; color: #fff8ee; font-size: max(11px, 9.5cqw); font-weight: 700; line-height: 1.15; letter-spacing: -0.03em; text-align: left; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.25); word-break: keep-all; overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+@container (max-width: 95px) { .song-art-title { display: none; } }
+/* 색 그림 위의 우표는 어두운 판 대신 밝은 유리로(어두운 판은 색 위에서 탁해 보인다) */
+.song-art .stamp { border-color: rgba(255, 248, 238, 0.72); background: rgba(255, 248, 238, 0.14); color: rgba(255, 248, 238, 0.92); }
 .tile-art .dot { position: absolute; top: 12px; left: 12px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px rgba(35, 41, 49, 0.9), 0 0 14px rgba(78, 204, 163, 0.8); }
 .tile-art .mark { position: absolute; left: 12px; top: 10px; padding: 2px 8px; border-radius: 999px; background: rgba(35, 41, 49, 0.82); color: var(--accent); font-size: 11px; font-weight: 600; }
 .tile-art .dot + .mark { left: 30px; }
@@ -421,11 +417,7 @@ p { margin: 0; }
 .lock-noti.depth-0 { margin-top: -32px; }
 /* transform 은 겹침 축소에, opacity 는 깊이에 쓰므로 등장은 translate 로만 움직인다(filter 를 쓰면 backdrop-filter 와 겹쳐 글자가 흐려진다). */
 @keyframes lock-rise { from { translate: 0 22px; } to { translate: 0 0; } }
-.lock-art { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 6px; color: rgba(238, 238, 238, 0.92); font-size: 20px; font-weight: 700; }
-.lock-art.tone-1 { background: var(--tone-1); }
-.lock-art.tone-2 { background: var(--tone-2); }
-.lock-art.tone-3 { background: var(--tone-3); }
-.lock-art.tone-4 { background: var(--tone-4); }
+.lock-art { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 6px; }
 .lock-body { display: grid; min-width: 0; }
 .lock-app { display: flex; align-items: center; gap: 5px; color: var(--accent-2); font-size: 12px; font-weight: 500; letter-spacing: 0.02em; }
 .lock-app .app-icon { flex: none; border-radius: 3px; }
@@ -455,7 +447,7 @@ p { margin: 0; }
 .season-snow::before { background-image: radial-gradient(circle at 18px 34px, rgba(238, 238, 238, 0.8) 0 1.7px, transparent 2.3px), radial-gradient(circle at 92px 118px, rgba(238, 238, 238, 0.7) 0 1.3px, transparent 1.9px), radial-gradient(circle at 150px 62px, rgba(238, 238, 238, 0.85) 0 2px, transparent 2.6px), radial-gradient(circle at 54px 210px, rgba(238, 238, 238, 0.65) 0 1.4px, transparent 2px), radial-gradient(circle at 128px 260px, rgba(238, 238, 238, 0.75) 0 1.8px, transparent 2.4px), radial-gradient(circle at 176px 180px, rgba(238, 238, 238, 0.6) 0 1.2px, transparent 1.8px); }
 .season-snow::after { background-size: 260px 320px; opacity: 0.55; animation-duration: 38s; background-image: radial-gradient(circle at 40px 80px, rgba(238, 238, 238, 0.9) 0 1px, transparent 1.6px), radial-gradient(circle at 200px 30px, rgba(238, 238, 238, 0.9) 0 1.2px, transparent 1.8px), radial-gradient(circle at 120px 190px, rgba(238, 238, 238, 0.9) 0 1px, transparent 1.6px), radial-gradient(circle at 230px 250px, rgba(238, 238, 238, 0.9) 0 1.1px, transparent 1.7px); }
 @keyframes snow-fall { to { transform: translateY(320px); } }
-.lock-art.tone-gift { background: radial-gradient(circle at 30% 25%, rgba(238, 238, 238, 0.14), transparent 50%), #6e3a44; color: #ecc877; }
+.lock-art.gift { background: radial-gradient(circle at 30% 25%, rgba(238, 238, 238, 0.14), transparent 50%), #6e3a44; color: #ecc877; }
 @media (prefers-reduced-motion: reduce) { .season-snow::before, .season-snow::after, .season-lights .bulb { animation: none; } }
 
 /* 첫 화면 아래: 알림을 열면 보이는 수신함(타일 벽), 하루의 기록, 마무리 */

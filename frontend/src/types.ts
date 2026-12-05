@@ -91,8 +91,6 @@ export type Tile = {
   nicknamed: boolean
   meta: string
   thumb: string | null
-  tone: string
-  initial: string
   play: string | null
   note: string | null
   /** 영상 정보를 30일 규칙으로 지운 편지는 null */

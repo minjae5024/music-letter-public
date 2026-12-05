@@ -42,12 +42,13 @@ public final class Dtos {
     }
 
     /**
-     * 편지 타일 한 장. thumb 은 30일 규칙 안의 썸네일(없으면 null), play 는 재생할 수 있는 영상 ID(없으면 null),
+     * 편지 타일 한 장. thumb 은 30일 규칙 안의 썸네일(없으면 null, 그때 화면이 제목·가수로 노래 그림을 그린다),
+     * play 는 재생할 수 있는 영상 ID(없으면 null),
      * id 는 주인에게만 준다. nicknamed 면 from 은 보낸 사람이 적은 별명이다(화면이 "(별명)"을 붙인다).
      */
     public record LetterTile(Long id, String publicId, String title, String artist, String from, boolean nicknamed,
                              String meta,
-                             String thumb, String tone, String initial, String play, String note, String yt,
+                             String thumb, String play, String note, String yt,
                              String ytLabel, String message, String status, boolean unread, boolean canBlock,
                              String pageUrl) {
     }

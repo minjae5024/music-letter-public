@@ -1,5 +1,5 @@
-import { Music2 } from 'lucide-react'
 import type { Tile } from '../types'
+import { songArt } from '../songArt'
 import { Stamp } from './Artwork'
 import { YoutubeIcon } from './YoutubeIcon'
 
@@ -16,17 +16,33 @@ export function TileGrid({ tiles, owner, onOpen }: Props) {
   )
 }
 
-export function TileArt({ tile, children }: { tile: Tile; children?: React.ReactNode }) {
+/**
+ * 썸네일이 없는 노래의 그림(빛 번짐, songArt.ts). 제목·가수로 정해져 같은 노래는 어디서나 같은 그림이다.
+ * 그림 아래쪽에 제목을 얹는다(앨범 표지처럼). 좁은 칸에서는 CSS 가 제목을 숨긴다.
+ */
+export function SongArt({ title, artist, children }: { title: string; artist?: string | null; children?: React.ReactNode }) {
   return (
-    <span className={`tile-art${tile.thumb ? '' : ` ${tile.tone}`}`}>
-      {tile.thumb ? (
-        <img src={tile.thumb} alt="" loading="lazy" />
-      ) : (
-        <>
-          <span className="initial">{tile.initial}</span>
-          <Music2 className="note" size={16} />
-        </>
-      )}
+    <span className="tile-art song-art" style={songArt(title, artist)}>
+      <b className="song-art-title" aria-hidden="true">
+        {title}
+      </b>
+      {children}
+    </span>
+  )
+}
+
+/** 유튜브 썸네일은 손대지 않고 그대로 보인다(정책: 썸네일 변형 금지). 없을 때만 노래 그림을 그린다. */
+export function TileArt({ tile, children }: { tile: Tile; children?: React.ReactNode }) {
+  if (!tile.thumb) {
+    return (
+      <SongArt title={tile.title} artist={tile.artist}>
+        {children}
+      </SongArt>
+    )
+  }
+  return (
+    <span className="tile-art">
+      <img src={tile.thumb} alt="" loading="lazy" />
       {children}
     </span>
   )
