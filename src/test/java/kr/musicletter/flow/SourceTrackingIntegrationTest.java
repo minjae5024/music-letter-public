@@ -94,7 +94,7 @@ class SourceTrackingIntegrationTest extends IntegrationTest {
 
         clock.advance(Duration.ofDays(1));
         assertThat(summary.dailySummary())
-                .contains("유입 첫 화면 1 · 박스 방문 1 · 가입 1 · 박스 만들기 1")
+                .contains("**유입** 첫 화면 1 → 박스 방문 1 → 가입 1 → 박스 만들기 1")
                 .contains("- threads/th13 가입 1 · 박스 1");
     }
 

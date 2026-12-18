@@ -832,17 +832,18 @@ class LifecycleIntegrationTest extends IntegrationTest {
                 .hasMessageContaining("남은 대상 2통");
         assertThat(redis.hasKey("ml:alert:job-SNAPSHOT_REFRESH")).isTrue();
         assertThat(jobRunner.lastSuccess().get(Job.SNAPSHOT_REFRESH)).isNull();
-        assertThat(summary.dailySummary()).contains("영상 정보 25일 지남 2 · 30일 지남 0");
+        // 실패한 잡은 운영 항목에 오른다.
+        assertThat(summary.dailySummary()).contains("\n- 잡 '영상 정보 갱신(30일 규칙)' 성공 기록 없음");
 
         clock.advance(Duration.ofDays(2));
-        assertThat(summary.dailySummary()).contains("영상 정보 25일 지남 2 · 30일 지남 0");
+        assertThat(summary.dailySummary()).contains("\n- 영상 정보 25일 지남 2 · 30일 지남 0");
 
         // 유튜브가 29일 전에 돌아오면 갱신하고 성공 시각을 남긴다(넘기면 영상 정보를 지운다: 위 테스트).
         assertThat(jobRunner.run(Job.SNAPSHOT_REFRESH, snapshots::run)).contains(2);
         assertThat(jobRunner.lastSuccess().get(Job.SNAPSHOT_REFRESH))
                 .isEqualTo(clock.instant().truncatedTo(ChronoUnit.SECONDS));
-        assertThat(summary.dailySummary()).contains("영상 정보 25일 지남 0 · 30일 지남 0").contains("\n판 ")
-                .contains("최근 24시간 메일 ").doesNotContain("메일 꺼짐");
+        assertThat(summary.dailySummary()).doesNotContain("영상 정보 25일 지남").doesNotContain("잡 '영상 정보 갱신")
+                .contains("\n-# 판 ").contains("최근 24시간 메일 ").doesNotContain("메일 꺼짐");
     }
 
     @Test
