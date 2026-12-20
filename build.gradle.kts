@@ -47,7 +47,7 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.testcontainers:testcontainers-mysql")
     testImplementation("com.redis:testcontainers-redis")
-    testImplementation("com.icegreen:greenmail-junit5:2.1.15")
+    testImplementation("com.icegreen:greenmail-junit5:2.1.18")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
