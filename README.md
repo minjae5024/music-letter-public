@@ -2,6 +2,19 @@
 
 내 뮤직박스 링크를 인스타그램·스레드에 걸어 두면, 링크를 받은 사람이 로그인 없이 노래 한 곡과 100자 편지를 익명(또는 별명)으로 보내는 서비스다.
 
+> **공개 사본**: 운영 중인 비공개 저장소의 공개 사본이다. 코드와 커밋 순서, 날짜는 운영 저장소와 같고, 공개하면서 아래만 바꿨다. 이 사본에서는 배포 워크플로를 돌리지 않는다.
+> - 작성자 이름을 하나로 맞췄다(같은 계정에 이름이 두 개였다).
+> - 60자가 넘는 커밋 제목 10개를 줄이고, 원래 제목은 본문 첫 문단으로 옮겼다.
+> - 커밋 11개의 공동 작성자(Claude) 줄을 지우고, AI 활용은 아래 '개발 방식'에 한 번 밝혔다.
+> - 운영 내부 정보(내부 주소, 알림 메일 주소, 보안상 받아들인 위험 목록)를 뺐다.
+
+## 개발 방식
+
+- 코드와 테스트, 원인 진단의 대부분은 AI 코딩 에이전트(Claude Code)가 했다.
+- 무엇을 만들지와 정책(발신 제한, 신고 처리 기준), 설계 결정, 병합은 직접 정했다. 에이전트의 결과는 다른 세션에 검토시키고 근거를 직접 확인했다.
+- 운영 배포와 서버 작업, 데이터 삭제는 에이전트가 준비하고 점검하면 직접 승인해 실행했다.
+- 첫 커밋(2026-10-11)은 로컬에서 만든 첫 판을 한 번에 올린 것이다.
+
 ## 기능
 
 - 소셜 로그인(카카오·Google·네이버, 키가 있는 것만 켜짐). 처음 로그인하면 만 14세 이상 확인과 약관 동의를 받는다.
@@ -113,9 +126,9 @@ env 는 컨테이너를 만들 때만 읽는다. `docker restart`나 `docker com
 
 `ML_MAIL_MODE`는 메일 발송 방식이다: `smtp`(기본, Gmail 로 실제로 보낸다), `log`(개발·시험용. 보내지 않고 제목만 로그에 남기며 화면에는 보인다), `disabled`(이메일 기능을 화면에서 모두 숨기고 API 는 거부한다. `ML_MAIL_USER`·`ML_MAIL_APP_PASSWORD`·`ML_MAIL_FROM`이 비어도 운영이 뜬다). 이미 도는 서버에서 바꾸려면 `/etc/musicletter.env`에 `ML_MAIL_MODE=disabled`를 직접 넣고 같은 판을 다시 띄운다: `sudo /opt/musicletter/deploy.sh "$(sudo cut -d: -f2 /opt/musicletter/releases/CURRENT)"`. 다시 켤 때는 Gmail 값을 채우고 그 줄을 지운 뒤 같은 명령이다. 끄기 전에 쌓인 메일(대기·요약 대기)은 워커와 저녁 요약 잡이 `mail disabled`로 취소한다(배포로 두 슬롯이 함께 도는 동안 다른 슬롯이 보낼 수 있게 2분이 안 된 행은 미룬다. 관리 화면 알림 목록에서 사유로 보인다). 꺼 둔 동안 남은 자료는 05:30 보관 정리 잡(`RetentionService`)이 지운다: 취소한 EMAIL 아웃박스 행은 30일, 이메일 인증 요청은 만료 뒤 7일, 발신자의 "열면 알림" 신청은 90일(봉인 박스는 열린 뒤 7일까지).
 
-## 연결 세션(세션 0) 체크리스트
+## 외부 서비스 연결 체크리스트
 
-키·계정 등록은 본인이 직접 하고, 값은 서버의 `/etc/musicletter.env`에만 넣는다(이 저장소와 대화에 넣지 않는다).
+키·계정 등록은 본인이 직접 하고, 값은 서버의 `/etc/musicletter.env`에만 넣는다(이 저장소에 넣지 않는다).
 
 1. **도메인**: 구매 뒤 Cloudflare에 연결한다. 정해지면 아래 콜백 주소의 `<도메인>`을 채운다.
 2. **YouTube Data API v3**: Google Cloud 프로젝트에서 API를 켜고 API 키를 만든다. 키는 "YouTube Data API v3"만 쓰도록 제한한다. 서비스가 열리면 쿼터 확장 신청서(서비스 주소·개인정보처리방침 주소 필요)를 낸다. 신청서에는 공유 카드의 썸네일 사용 범위를 함께 적는다. 승인 전에는 하루 검색 95회·유닛 9,000으로 스스로 막는다(`ML_YT_SEARCH_DAILY_LIMIT`, `ML_YT_UNITS_DAILY_LIMIT`). 2026-12-18 에 search.list 하루 2,100회가 6개월 동안 승인되어, 운영은 검색 2,000회·IP당 50회로 올렸다(유닛 9,000 은 그대로). 기간이 끝나기 전에 다시 신청할지 정한다. 유닛이 떨어지면 링크 확인도 막고 직접 적기로 안내한다(oEmbed 같은 문서에 없는 경로로 대신 확인하지 않는다). 신청 전에 고칠 것과 신청 문안은 로컬 `문서/참고/쿼터_신청_카드_설명.md`.
@@ -174,7 +187,7 @@ SSH 터널(관리) ──────┴→ 127.0.0.1:8080 → ml-nginx 172.31.2
 
    Windows 에서는 저장소 루트에서 `.\deploy\ansible\run.ps1 site.yml --ask-vault-pass -K`(먼저 `--check --diff` 로 바뀔 것만 본다).
 
-6. 서버에서 세 env 파일을 채운다: `/etc/musicletter.env`(세션 0 의 값. `ML_DB_URL`·`ML_REDIS_HOST`·`ML_REDIS_PORT`는 compose 가 덮으므로 예시 그대로 둔다. `ML_REDIS_DB`는 기본 2이고, 전환하는 서버는 지금 값을 바꾸지 않는다), `/etc/musicletter-backup.env`, `/etc/alloy/secrets.env`("관측과 경보"). 채운 뒤 `sudo systemctl restart alloy`. 앱은 첫 배포 때 뜬다.
+6. 서버에서 세 env 파일을 채운다: `/etc/musicletter.env`(연결 체크리스트의 값. `ML_DB_URL`·`ML_REDIS_HOST`·`ML_REDIS_PORT`는 compose 가 덮으므로 예시 그대로 둔다. `ML_REDIS_DB`는 기본 2이고, 전환하는 서버는 지금 값을 바꾸지 않는다), `/etc/musicletter-backup.env`, `/etc/alloy/secrets.env`("관측과 경보"). 채운 뒤 `sudo systemctl restart alloy`. 앱은 첫 배포 때 뜬다.
 7. 첫 배포는 Actions `Deploy`를 수동 실행하거나 main 에 머지한다. 배포가 끝나면 "배포 뒤 확인". `sudo docker ps`에 ml-nginx·ml-mysql·ml-redis·ml-app-blue 가 보인다.
 
 플레이북이 하지 않는 것(본인이 한다):
@@ -224,7 +237,7 @@ SSH 터널(관리) ──────┴→ 127.0.0.1:8080 → ml-nginx 172.31.2
 
 ### 첫 커밋
 
-이 폴더는 아직 git 저장소가 아니다. Windows의 Git은 실행 권한을 기록하지 않아(core.fileMode=false) 그대로 올리면 `gradlew`가 100644가 되고 Linux의 CI·배포가 `Permission denied`로 멈춘다.
+Windows의 Git은 실행 권한을 기록하지 않아(core.fileMode=false) 그대로 올리면 `gradlew`가 100644가 되고 Linux의 CI·배포가 `Permission denied`로 멈춘다.
 
 - `.gitattributes`가 `gradlew`·`*.sh`·`deploy/`의 줄 끝을 LF로 고정한다.
 - 첫 커밋 전에 실행 권한을 함께 올린다: `git add --chmod=+x gradlew deploy/deploy.sh deploy/backup.sh` (이미 커밋했으면 `git update-index --chmod=+x gradlew` 뒤 다시 커밋).
@@ -239,7 +252,7 @@ SSH 터널(관리) ──────┴→ 127.0.0.1:8080 → ml-nginx 172.31.2
 
 ## 컨테이너 전환
 
-2026-10-25 에 호스트 구성(jar + systemd 템플릿 `musicletter@blue`/`@green`, 호스트 nginx, 다른 서비스와 같이 쓰던 호스트 MySQL 8.0·Redis 7.0)에서 지금의 컨테이너 스택으로 옮겼다(쓰기 정지 약 26초. 호스트 MySQL 덤프를 ml-mysql 에 적재해 표마다 행 수를 맞춰 보고, 호스트 Redis 의 `ml:*` 키를 TTL 째 같은 DB 번호로 옮겼다). 관찰 기간(1주) 뒤 호스트 구성 코드(`app`·`nginx` 역할, `ml_runtime` 분기, `musicletter@.service`, `deploy/slots/`, `deploy/nginx/`, `db-init.sql`)와 한 번 쓴 전환 스크립트(`cutover-to-docker.sh`)·시험(`deploy/test/cutover-test.sh`)을 저장소에서 지웠다. 그 파일과 전환 절차는 `2240c22` 판에 있다(`git show 2240c22:README.md`, `git show 2240c22:deploy/cutover-to-docker.sh`).
+2026-10-25 에 호스트 구성(jar + systemd 템플릿 `musicletter@blue`/`@green`, 호스트 nginx, 다른 서비스와 같이 쓰던 호스트 MySQL 8.0·Redis 7.0)에서 지금의 컨테이너 스택으로 옮겼다(쓰기 정지 약 26초. 호스트 MySQL 덤프를 ml-mysql 에 적재해 표마다 행 수를 맞춰 보고, 호스트 Redis 의 `ml:*` 키를 TTL 째 같은 DB 번호로 옮겼다). 관찰 기간(1주) 뒤 호스트 구성 코드(`app`·`nginx` 역할, `ml_runtime` 분기, `musicletter@.service`, `deploy/slots/`, `deploy/nginx/`, `db-init.sql`)와 한 번 쓴 전환 스크립트(`cutover-to-docker.sh`)·시험(`deploy/test/cutover-test.sh`)을 저장소에서 지웠다. 그 파일과 전환 절차는 `36b043b` 판에 있다(`git show 36b043b:README.md`, `git show 36b043b:deploy/cutover-to-docker.sh`).
 
 서버 정리는 2026-11-01 에 끝냈다. 호스트 MySQL 의 `musicletter` 스키마와 사용자(마지막 덤프는 일일 백업 폴더에 두어 7일 뒤 `backup.sh`가 지운다), 호스트 Redis 의 `ml:*` 키와 ACL 사용자 `musicletter`, systemd 유닛과 슬롯 env(`/etc/musicletter/{blue,green}.env`), 슬롯·릴리스 폴더의 jar, 호스트 nginx 사이트, 전환 스크립트와 전환 덤프(`/var/backups/musicletter-cutover/`)를 지웠다. 호스트 MySQL·Redis 서버 자체, `/etc/musicletter/{mysql,redis}.env`, 슬롯의 `IMAGE`, cloudflared 의 다른 블록은 그대로다(marketprice 등이 쓴다). 호스트 nginx·Java 패키지는 깔린 채 꺼져 있고, 지울지는 따로 정한다.
 
@@ -290,7 +303,7 @@ Windows PC 에 rclone·age 가 없으면 Drive 웹에서 `ml-<날짜>.sql.gz.age
 4. 끝나면 터널 창을 닫는다.
 
 - Chromium 계열(Chrome·Edge)은 `http://localhost`를 보안 컨텍스트로 보아 Secure 쿠키를 저장한다. 다른 브라우저는 확인하지 않았다.
-- 관리자 계정은 세션 0의 10번(`ML_ADMIN_PROVIDER_IDS`), 콜백 등록은 12번이다. 권한은 로그인할 때 붙으므로 값을 바꾸면 다시 로그인한다.
+- 관리자 계정은 연결 체크리스트의 10번(`ML_ADMIN_PROVIDER_IDS`), 콜백 등록은 12번이다. 권한은 로그인할 때 붙으므로 값을 바꾸면 다시 로그인한다.
 - 로그인이 `/login?error`로 끝나면 제공자 콘솔에 localhost 콜백이 등록돼 있는지, 브라우저 주소가 `127.0.0.1`이 아니라 `localhost`인지 본다.
 
 ## 관측과 경보
@@ -345,7 +358,7 @@ GRAFANA_URL=https://<스택>.grafana.net GRAFANA_TOKEN=<서비스 계정 토큰>
 1. `curl -s http://127.0.0.1:8080/healthz` → `{"db":"ok","redis":"ok","status":"ok"}`(ml-nginx → 살아 있는 슬롯). 살아 있는 슬롯은 `cat /opt/musicletter/nginx-upstream/upstream.conf`(172.31.240.21:8083 blue, 172.31.240.22:8084 green)와 `sudo docker ps -a --filter name=ml-app`(하나만 Up, 옛 슬롯은 Exited 로 남는다). ml-nginx·ml-mysql·ml-redis 는 `sudo docker ps`에서 Up(ml-mysql·ml-redis 는 healthy). 그 슬롯 포트로도 한 번: `curl -s http://127.0.0.1:8083/healthz`(green 이면 8084). 판은 `curl -s http://127.0.0.1:9083/actuator/info`(green 이면 9084)의 `build.commit`.
 2. 바깥에서 `https://<도메인>/admin`·`/api/admin/dashboard` → 404. SSH 터널("관리 화면 접속")로 `http://localhost:8083/admin`에 들어가 관리자로 로그인 → 대시보드가 열린다 → 7번의 신고를 조치(숨김 등)하면 성공하고 신고자 결과 메일이 온다(메일을 켠 경우).
 3. 카카오·Google로 가입(만 14세 확인 화면) → 박스 만들기 → 다른 기기·시크릿 창에서 노래 보내기.
-4. 이메일 인증 → 새 편지 알림 메일(메일을 켠 경우), 카카오 연결 → 나에게 보내기 알림. 카카오 알림의 버튼을 눌러 서비스 화면이 열리는지 본다(열리지 않으면 세션 0의 3번 Web 사이트 도메인 등록).
+4. 이메일 인증 → 새 편지 알림 메일(메일을 켠 경우), 카카오 연결 → 나에게 보내기 알림. 카카오 알림의 버튼을 눌러 서비스 화면이 열리는지 본다(열리지 않으면 연결 체크리스트의 3번 Web 사이트 도메인 등록).
    - 메일을 끈 경우(`ML_MAIL_MODE=disabled`)에는 대신: `/api/session`의 `site.mailEnabled`가 `false`(`mailMode`는 `disabled`), 완료 화면·가입 확인·알림 설정 화면에 이메일 칸이 없고, 관리 화면 대시보드의 메일 모드가 `disabled`다. 5·7의 메일은 오지 않는다.
 5. (메일을 켠 경우) 알림 메일을 Gmail과 네이버 메일 두 곳에서 받아, 받은편지함에 들어왔는지(스팸함이 아닌지), 보낸 사람이 "Music Letter"로 보이는지, 답장하면 문의 메일(`ML_CONTACT_EMAIL`)로 가는지 본다.
 6. 박스 링크를 인스타그램 DM·스레드·카카오톡에 붙여 미리보기 카드가 뜨는지 본다. 카카오톡에 시험 때의 옛 미리보기가 남아 있으면 developers.kakao.com의 [도구] → [공유 디버거]에 주소를 넣고 캐시를 지운다.
