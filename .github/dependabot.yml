@@ -1,3 +1,4 @@
+# 공개 사본: PR 을 열지 않게 open-pull-requests-limit 을 0 으로 바꿨다. 업데이트는 운영 저장소에서 받는다.
 # 의존성 업데이트와 보안 알림(README "패치 관리").
 # main 에 합치면 바로 운영에 배포되므로 주 1회로 묶어 받고, 합치기 전에 CI 결과와 변경 내역을 본다.
 # 컨테이너 이미지(mysql·redis·nginx·JRE)는 여기서 다루지 않는다. 자동으로 올리면 DB 가 예고 없이 다시 뜨므로
@@ -11,7 +12,7 @@ updates:
       day: monday
       time: "10:00"
       timezone: Asia/Seoul
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     groups:
       gradle:
         patterns: ["*"]
@@ -24,7 +25,7 @@ updates:
       day: monday
       time: "10:00"
       timezone: Asia/Seoul
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     groups:
       npm:
         patterns: ["*"]
@@ -42,7 +43,7 @@ updates:
       day: monday
       time: "10:00"
       timezone: Asia/Seoul
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     groups:
       actions:
         patterns: ["*"]
